@@ -303,6 +303,8 @@ struct KnowledgeBaseView: View {
             paragraph("Choose a compatible target group manually. This message does not mean profile conversion or unscoping failed.")
             subsection("Profile cleanup verification")
             paragraph("The result includes active scope indicators and a bounded XML snippet only when an all-device flag or assigned object ID/name remains.")
+            subsection("Take over is part of the Create and Deploy buttons")
+            paragraph("When take over is the chosen approach, whether the app recommended it or you picked it, the buttons say so: Take Over and Deploy Now, and Take Over (Scope Only, Don't Deploy). They always run with jamf-cli's take-over-only mode, so a Blueprint is created only if it can adopt the profile already installed on devices. If it cannot, nothing is created and the reasons are shown. Convert mode keeps its own Create Converted Blueprint buttons and a note that the result installs beside the Classic profile.")
             subsection("A create or deploy failed")
             paragraph("When creating or deploying a Blueprint fails, a failure window opens with a one-line reason and the full details: the profile, the action, the exact jamf-cli command, its exit code, and everything it printed. Choose Copy Details to share it, or View Logs to see it in context.")
             bullets([

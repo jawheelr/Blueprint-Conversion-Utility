@@ -695,6 +695,32 @@ final class AppModel: ObservableObject {
             .joined(separator: " ")
     }
 
+    // MARK: - Create and deploy buttons
+
+    /// True when the app (automatically) or the administrator chose to take over the installed profile.
+    var takeoverSelected: Bool { workflowMode == .takeover && importMode == .preserveInstalled }
+
+    /// Title for the create buttons. Choosing take over is part of the button itself, so what
+    /// it will do is stated on it.
+    func createButtonTitle(deploying: Bool) -> String {
+        if dryRunEnabled { return "Turn Off Dry Run to Create" }
+        let action = takeoverSelected ? "Take Over" : (importMode == .convert ? "Create Converted Blueprint" : "Import Profile Blueprint")
+        return deploying ? action + " and Deploy Now" : action + " (Scope Only, Don't Deploy)"
+    }
+
+    /// One line under the buttons saying what they will do for the chosen approach.
+    var createButtonNote: String {
+        if takeoverSelected {
+            return takeoverVerdict == .supported
+                ? "Take over: the Blueprint adopts the profile already installed on devices, so deploying does not install a second copy."
+                : "Take over: the Blueprint is created only if jamf-cli confirms it can adopt the installed profile. Otherwise nothing is created and the reasons are shown."
+        }
+        if importMode == .convert {
+            return "Convert: the Blueprint installs beside the Classic profile and both stay active. Deploying can produce conflicting settings."
+        }
+        return ""
+    }
+
     func evaluateDeploymentSafeguards() -> DeploymentEligibility {
         guard ready else { return .blocked(["API configuration is incomplete."]) }
         guard let profile = selectedProfile else { return .blocked(["Select a configuration profile."]) }
@@ -1333,6 +1359,10 @@ final class AppModel: ObservableObject {
         guard let profile = selectedProfile else { if !automatic { alert = "Select a configuration profile." }; return }
         let evaluatedProfileID = profile.id
         let evaluatedGeneration = profileLoadGeneration
+        if !dryRun && importMode == .preserveInstalled && !takeoverCapabilities.supportsTakeoverOnly {
+            if !automatic { alert = "The bundled jamf-cli does not offer --takeover-only, so a take over cannot be created." }
+            return
+        }
         if !dryRun && importScopeMode == .overrideSelected && selectedGroup == nil { if !automatic { alert = "Select a Platform device group before creating or deploying." }; return }
         takeoverEvaluationState = .evaluating
         if !dryRun {
@@ -1488,6 +1518,9 @@ final class AppModel: ObservableObject {
             lines.append("Error: \(error.localizedDescription)")
         }
         var next: String? = "Open View Logs for the complete record of this run."
+        if importMode == .preserveInstalled && !dryRun && (summary.lowercased().contains("take over") || summary.lowercased().contains("takeover") || summary.lowercased().contains("adopt")) {
+            next = "This profile cannot be taken over, so nothing was created. Choose Convert in Change Approach to create a Blueprint that installs beside the Classic profile, or fix the reasons listed."
+        }
         let lower = summary.lowercased()
         if lower.contains("403") || lower.contains("forbidden") || lower.contains("not allowed") {
             next = "The API client may be missing a permission. Run Test Platform API in Connections to see which one."

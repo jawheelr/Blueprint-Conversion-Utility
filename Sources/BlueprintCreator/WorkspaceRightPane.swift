@@ -69,7 +69,7 @@ struct WorkspaceRightPane: View {
             Spacer(minLength: 12)
 
             VStack(spacing: 8) {
-                Button(primaryTitle + " and Deploy Now") {
+                Button(model.createButtonTitle(deploying: true)) {
                     Task { await model.runTakeoverImport(dryRun: false, deploymentIntent: .createAndDeploy) }
                 }
                 .buttonStyle(.borderedProminent)
@@ -77,13 +77,21 @@ struct WorkspaceRightPane: View {
                 .frame(maxWidth: .infinity)
                 .disabled(!canCreate || !canDeploy)
                 .help(deployHelp)
-                Button(primaryTitle + " (Scope Only, Don't Deploy)") {
+                Button(model.createButtonTitle(deploying: false)) {
                     Task { await model.runTakeoverImport(dryRun: false, deploymentIntent: .createOnly) }
                 }
                 .controlSize(.large)
                 .frame(maxWidth: .infinity)
                 .disabled(!canCreate)
                 .help(primaryHelp)
+                if !model.createButtonNote.isEmpty {
+                    Text(model.createButtonNote).font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !model.dryRunEnabled && !canDeploy && !deployHelp.isEmpty {
+                    Label(deployHelp, systemImage: "pause.circle").font(.caption).foregroundStyle(.orange)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .padding(18)
@@ -126,13 +134,6 @@ struct WorkspaceRightPane: View {
         let safeguards = model.evaluateDeploymentSafeguards()
         if !safeguards.canDeploy && !safeguards.reasons.isEmpty { return "Deploy is held for review:\n" + safeguards.reasons.joined(separator: "\n") }
         return "Creates the Blueprint scoped as chosen and requests deployment right away. The Classic source profile remains scoped. If the Blueprint cannot take over the installed profile it installs beside it and both stay active."
-    }
-
-    private var primaryTitle: String {
-        if model.dryRunEnabled { return "Turn Off Dry Run to Create" }
-        if model.importMode == .convert { return "Create Converted Blueprint" }
-        if model.takeoverEvaluationState == .supported { return "Create Takeover Blueprint" }
-        return "Import Profile Blueprint"
     }
 
     private var primaryHelp: String {
