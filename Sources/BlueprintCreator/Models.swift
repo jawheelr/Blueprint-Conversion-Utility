@@ -6,10 +6,12 @@ struct AppSettings: Codable, Equatable {
     var environmentID = ""
     var integrationExpirationDate: Date?
     var expiryWarningDays = 30
+    /// Address of the Jamf Pro web interface (not the Platform API), used to open a profile page.
+    var jamfProURL = ""
 
     enum CodingKeys: String, CodingKey {
         case platformURL, platformClientID, environmentID
-        case integrationExpirationDate, expiryWarningDays
+        case integrationExpirationDate, expiryWarningDays, jamfProURL
     }
 
     init() { }
@@ -34,6 +36,7 @@ struct AppSettings: Codable, Equatable {
             Int.self,
             forKey: .expiryWarningDays
         ) ?? 30
+        jamfProURL = try values.decodeIfPresent(String.self, forKey: .jamfProURL) ?? ""
     }
 }
 
@@ -47,6 +50,7 @@ struct PlatformConnection: Codable, Identifiable, Equatable {
     var environmentID = ""
     var integrationExpirationDate: Date?
     var expiryWarningDays = 30
+    var jamfProURL: String?
 
     init() { }
 
@@ -58,6 +62,7 @@ struct PlatformConnection: Codable, Identifiable, Equatable {
         environmentID = settings.environmentID
         integrationExpirationDate = settings.integrationExpirationDate
         expiryWarningDays = settings.expiryWarningDays
+        jamfProURL = settings.jamfProURL.isEmpty ? nil : settings.jamfProURL
     }
 
     /// The working settings for this connection.
@@ -68,6 +73,7 @@ struct PlatformConnection: Codable, Identifiable, Equatable {
         settings.environmentID = environmentID
         settings.integrationExpirationDate = integrationExpirationDate
         settings.expiryWarningDays = expiryWarningDays
+        settings.jamfProURL = jamfProURL ?? ""
         return settings
     }
 

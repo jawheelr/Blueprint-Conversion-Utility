@@ -173,6 +173,13 @@ struct ConnectionsView: View {
             TextField("Client ID", text: $model.settings.platformClientID)
             SecureField("Client secret", text: $model.platformSecret)
             TextField("Platform Environment ID", text: $model.settings.environmentID)
+            TextField("Jamf Pro URL (optional)", text: $model.settings.jamfProURL)
+            Text("The address you use to sign in to Jamf Pro, for example https://yourorg.jamfcloud.com. Only used to open a profile in your browser if its scope has to be removed by hand.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if !model.settings.jamfProURL.isEmpty, let problem = JamfProLinks.validationProblem(model.settings.jamfProURL) {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+            }
             Text("Enter the Platform Environment ID selected when the API Client was created. All scoped requests use X-Environment-Id.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

@@ -159,7 +159,12 @@ actor PlatformProfileClient {
         let partial = try await putXML(path: path, xml: partialXML)
         guard partial.success else {
             let issue = PlatformIssue.classify(status: partial.status, body: partial.body, path: path, method: "PUT", isTokenRequest: false)
-            let reason = [401, 403].contains(partial.status) ? issue.message : "HTTP \(partial.status): \(partial.body)"
+            ActivityLog.log(
+                .error, "Platform",
+                "Jamf Pro refused to unscope profile \(id) with HTTP \(partial.status)",
+                detail: "PUT \(path)\n\nRequest body (scope only):\n\(partialXML)\n\nResponse:\n\(partial.body)"
+            )
+            let reason = [401, 403].contains(partial.status) ? issue.message : "HTTP \(partial.status): \(HTMLText.plain(partial.body))"
             throw AppFailure.message(
                 "Jamf could not unscope profile \(id): \(reason)\n\n" +
                 "The source profile remains scoped. The blueprint is unchanged."
@@ -169,6 +174,7 @@ actor PlatformProfileClient {
         AppLogger.deployment.notice(
             "Source profile ID=\(id, privacy: .public) unscoped and verified with scope-only XML"
         )
+        ActivityLog.log(.info, "Deployment", "Source profile \(id) unscoped and verified; original scope saved to \(backup.path)")
         return backup
     }
 
