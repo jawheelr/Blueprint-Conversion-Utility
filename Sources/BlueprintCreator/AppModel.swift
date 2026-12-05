@@ -701,6 +701,26 @@ final class AppModel: ObservableObject {
         JamfProLinks.profileURL(base: settings.jamfProURL, id: id, mobile: mobile)
     }
 
+    /// Finds the profile's page. Uses the address saved on the connection if there is one, then
+    /// asks Jamf for it through the Platform API and remembers the answer on the connection.
+    /// `reason` explains why no link could be built, so the caller can fall back to asking.
+    func resolveJamfProProfileURL(id: String, mobile: Bool) async -> (url: URL?, reason: String?) {
+        if let url = jamfProProfileURL(id: id, mobile: mobile) { return (url, nil) }
+        do {
+            let found = try await makePlatform().jamfProServerURL()
+            if let problem = JamfProLinks.validationProblem(found) {
+                ActivityLog.log(.warning, "Connection", "Jamf returned a Jamf Pro address that cannot be used: \(problem)")
+                return (nil, problem)
+            }
+            setJamfProURL(found)
+            ActivityLog.log(.info, "Connection", "Found the Jamf Pro address from the Platform API (\(URL(string: found)?.host ?? "unknown host")) and saved it with the connection")
+            return (jamfProProfileURL(id: id, mobile: mobile), nil)
+        } catch {
+            ActivityLog.log(.warning, "Connection", "Could not look up the Jamf Pro address: \(error.localizedDescription)")
+            return (nil, error.localizedDescription)
+        }
+    }
+
     func setJamfProURL(_ raw: String) {
         settings.jamfProURL = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         try? persistActiveConnection()

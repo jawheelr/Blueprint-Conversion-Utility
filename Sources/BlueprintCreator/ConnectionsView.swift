@@ -174,7 +174,7 @@ struct ConnectionsView: View {
             SecureField("Client secret", text: $model.platformSecret)
             TextField("Platform Environment ID", text: $model.settings.environmentID)
             TextField("Jamf Pro URL (optional)", text: $model.settings.jamfProURL)
-            Text("The address you use to sign in to Jamf Pro, for example https://yourorg.jamfcloud.com. Only used to open a profile in your browser if its scope has to be removed by hand.")
+            Text("The address you use to sign in to Jamf Pro, for example https://yourorg.jamfcloud.com. Only used to open a profile in your browser if its scope has to be removed by hand. Leave it empty if the API client has the Jamf Pro Read JSS URL privilege (recommended, not required): BCU then finds it and fills it in. Without that privilege, BCU asks for it when needed.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if !model.settings.jamfProURL.isEmpty, let problem = JamfProLinks.validationProblem(model.settings.jamfProURL) {

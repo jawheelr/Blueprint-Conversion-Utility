@@ -236,6 +236,7 @@ struct KnowledgeBaseView: View {
                 "Configuration profiles (read): needed to list and analyze source profiles. Required for the connection to count as ready.",
                 "Device groups (read): needed to choose a target group. If missing, the header shows Limited access and group selection fails.",
                 "Blueprints (read): needed by the Blueprints Explorer and deployment checks. If missing, the header shows Limited access.",
+                "Read JSS URL (Jamf Pro, recommended, not required): lets BCU find your Jamf Pro address and open a profile's page when unscoping fails. Without it, BCU asks you to type the address once. Nothing else depends on it, and it never affects the header status.",
                 "Create, update, deploy, and unscope permissions cannot be checked without changing something, so they show Checked when used. If Jamf refuses one, BCU names the exact permission to grant.",
                 "The header shows green API Ready, yellow Limited access, or red Check connection. Hover it to see the first problem, and click it to open Connections."
             ])
@@ -308,7 +309,7 @@ struct KnowledgeBaseView: View {
             subsection("When take over fails: Convert Instead")
             paragraph("If Jamf's Blueprints API will not accept the profile as installed, take over creates nothing and the failure window offers Convert Instead. It asks you to confirm, switches the approach to Convert as your own choice, and runs the same action again, keeping your choice of create only or create and deploy. A converted Blueprint installs beside the Classic profile and both stay active, so check for conflicting settings before deploying.")
             subsection("When unscoping fails: open the profile in Jamf Pro")
-            paragraph("If the Blueprint is created and deployed but Jamf Pro refuses to remove the Classic profile's scope, the failure window shows the reason and an Open Profile in Jamf Pro button that opens that profile's page so you can remove the scope by hand. The first time, it asks for your Jamf Pro address, the one you use to sign in, not the Platform API address. It is saved with the connection and can be edited in Connections. The original scope is saved before every attempt in ~/Library/Application Support/Blueprint Conversion Utility/Scope Backups.")
+            paragraph("If the Blueprint is created and deployed but Jamf Pro refuses to remove the Classic profile's scope, the failure window shows the reason and an Open Profile in Jamf Pro button that opens that profile's page so you can remove the scope by hand. BCU asks Jamf for your Jamf Pro address through the Platform API (this needs the Jamf Pro Read JSS URL privilege) and saves it with the connection. If that lookup is refused, it asks you for the address you use to sign in, not the Platform API address. The saved address can be edited in Connections. Before giving up on an unscope, BCU retries a conflict once, then tries clearing only the targets, then a full-profile update, and the failure window lists each attempt. The original scope is saved before every attempt in ~/Library/Application Support/Blueprint Conversion Utility/Scope Backups.")
             subsection("A create or deploy failed")
             paragraph("When creating or deploying a Blueprint fails, a failure window opens with a one-line reason and the full details: the profile, the action, the exact jamf-cli command, its exit code, and everything it printed. Choose Copy Details to share it, or View Logs to see it in context.")
             bullets([
@@ -334,8 +335,10 @@ struct KnowledgeBaseView: View {
                 "No GitHub credentials are required for public releases.",
                 "Use Blueprint Conversion Utility > Check for Updates to run a manual check.",
                 "A failed weekly background check is logged without blocking startup. The next automatic attempt occurs after the seven-day interval.",
-                "Manual checks report whether the current version is up to date."
+                "Manual checks report whether the current version is up to date.",
+                "Release notes describe what changed and why. They are read from the GitHub release; nothing about you or your Jamf tenant is sent."
             ])
+            ReleaseNotesPanel()
         }
     }
 

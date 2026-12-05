@@ -151,7 +151,15 @@ extension AppModel {
     }
 
     func requestExplorerAction(_ action: ExplorerAction) {
-        guard !explorerWorking, explorerDraft != nil else { return }
+        guard explorerDraft != nil else {
+            explorerMessage = "Open a blueprint first."
+            return
+        }
+        guard !explorerWorking else {
+            explorerMessage = "Another action is still running. Wait for it to finish."
+            ActivityLog.log(.warning, "Blueprint", "Explorer ignored \(action.rawValue): another action is running")
+            return
+        }
         if action == .save || action == .saveAndDeploy {
             let problems = explorerProblems()
             guard problems.isEmpty else { explorerMessage = problems.joined(separator: "\n"); return }
@@ -163,10 +171,20 @@ extension AppModel {
         explorerPendingAction = action
     }
 
-    func confirmExplorerAction() async {
-        guard let action = explorerPendingAction, let id = explorerSelectedID, let draft = explorerDraft else { return }
+    /// The action is passed in because the confirmation dialog clears `explorerPendingAction`
+    /// as it closes, which can happen before this task starts.
+    func confirmExplorerAction(_ action: ExplorerAction) async {
         explorerPendingAction = nil
-        guard !explorerWorking else { return }
+        guard let id = explorerSelectedID, let draft = explorerDraft else {
+            explorerMessage = "\(action.title) was not started because no blueprint is open."
+            return
+        }
+        guard !explorerWorking else {
+            explorerMessage = "Another action is still running. Wait for it to finish."
+            ActivityLog.log(.warning, "Blueprint", "Explorer ignored \(action.rawValue): another action is running")
+            return
+        }
+        ActivityLog.log(.info, "Blueprint", "Explorer \(action.rawValue) started for Blueprint \(id)")
         let generation = explorerGeneration
         explorerWorking = true
         explorerMessage = nil
@@ -202,18 +220,26 @@ extension AppModel {
             phase = "Reading back the result"
             let target: String? = (action == .undeploy) ? "NOT_DEPLOYED" : (action == .save ? nil : "DEPLOYED")
             var fresh = try await fetchExplorerBlueprint(id)
+            var reachedTarget = true
             if let target {
-                for delay: UInt64 in [2, 3, 5, 8, 12] {
-                    if ExplorerBlueprintSummary.deploymentState(in: fresh).uppercased() == target { break }
+                reachedTarget = ExplorerBlueprintSummary.deploymentState(in: fresh).uppercased() == target
+                for delay: UInt64 in [2, 3, 5, 8, 12] where !reachedTarget {
                     try await Task.sleep(nanoseconds: delay * 1_000_000_000)
                     guard generation == explorerGeneration else { return }
                     fresh = try await fetchExplorerBlueprint(id)
+                    reachedTarget = ExplorerBlueprintSummary.deploymentState(in: fresh).uppercased() == target
                 }
             }
             guard generation == explorerGeneration else { return }
             explorerDraft = fresh
             explorerOriginal = fresh
-            explorerMessage = "\(action.title) finished. State: \(ExplorerBlueprintSummary(json: fresh)?.stateTitle ?? "Unknown")."
+            let stateTitle = ExplorerBlueprintSummary(json: fresh)?.stateTitle ?? "Unknown"
+            if reachedTarget {
+                explorerMessage = "\(action.title) finished. State: \(stateTitle)."
+            } else {
+                explorerMessage = "\(action.title) was accepted by Jamf, but the state is still \(stateTitle). Jamf applies this in the background; use Reload to check again shortly."
+            }
+            ActivityLog.log(reachedTarget ? .info : .warning, "Blueprint", "Explorer \(action.rawValue) for Blueprint \(id): \(reachedTarget ? "reached" : "did not yet reach") the expected state; Jamf reports \(stateTitle)")
             if let summary = ExplorerBlueprintSummary(json: fresh) {
                 if let index = explorerBlueprints.firstIndex(where: { $0.id == summary.id }) { explorerBlueprints[index] = summary }
             }

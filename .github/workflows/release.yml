@@ -133,8 +133,16 @@ jobs:
           set -euo pipefail
           v="${{ steps.version.outputs.version }}"
           prev="${{ steps.version.outputs.previous }}"
-          args=(--title "Blueprint Conversion Utility $v" --target "$GITHUB_SHA" --generate-notes --verify-tag=false)
-          [[ -n "$prev" ]] && args+=(--notes-start-tag "$prev")
+          # Notes start with what changed and why (the merged commit's message body), then the
+          # generated list of pull requests.
+          {
+            why="$(git log -1 --format=%b "$GITHUB_SHA")"
+            if [[ -n "$why" ]]; then printf '## What changed and why\n\n%s\n\n' "$why"; fi
+            gen=(--field tag_name="v$v" --field target_commitish="$GITHUB_SHA")
+            [[ -n "$prev" ]] && gen+=(--field previous_tag_name="$prev")
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${gen[@]}" --jq .body
+          } > "$RUNNER_TEMP/release-notes.md"
+          args=(--title "Blueprint Conversion Utility $v" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag=false)
           gh release create "v$v" "${args[@]}" \
             "dist/Blueprint-Conversion-Utility-$v.pkg" \
             "dist/Blueprint-Conversion-Utility-$v.dmg" \

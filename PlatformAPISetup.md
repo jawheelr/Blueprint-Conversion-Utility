@@ -194,6 +194,14 @@ This permission model supports BCU workflows that perform an authorized source C
 
 Start with read-only access when evaluating BCU, then add mutation capabilities only when required.
 
+### Recommended, not required: Read JSS URL
+
+```text
+Jamf Pro: Read JSS URL
+```
+
+Grant this on the API client's role so BCU can find your Jamf Pro address by itself and open a Classic profile's page when unscoping fails. Nothing else in BCU needs it, and every workflow works without it. If it is missing, BCU asks you to type the Jamf Pro address once instead.
+
 ---
 
 ## 🪪 4. Generate the Credentials
@@ -718,3 +726,7 @@ Dry Run first.
 Validate deployment.
 Modify the source only after validation.
 ```
+
+## Recommended, not required: opening Jamf Pro pages
+
+When unscoping a Classic profile fails, BCU can open that profile in Jamf Pro. It finds your Jamf Pro address with a Platform API request to `pro/v1/jamf-pro-server-url`, which needs the Jamf Pro **Read JSS URL** privilege on the API client's role. This privilege is recommended but not required: without it, BCU asks you to type the address once.
