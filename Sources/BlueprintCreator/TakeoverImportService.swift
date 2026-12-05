@@ -42,7 +42,10 @@ actor TakeoverImportService {
         // still previews, with the reasons); creation uses --takeover-only so nothing
         // is created unless the blueprint can adopt the installed profile.
         if importMode == .preserveInstalled { args.append(dryRun ? "--takeover" : "--takeover-only") }
-        if !dryRun && deploymentIntent.requestsDeployment { args.append("--deploy") }
+        // The administrator chose a deploying action in the app. jamf-cli asks for confirmation
+        // before deploying a blueprint that installs beside the Classic profile and, with no
+        // terminal, refuses without --yes.
+        if !dryRun && deploymentIntent.requestsDeployment { args += ["--deploy", "--yes"] }
         if scopeMode == .overrideSelected, let group {
             args += [mobile ? "--mobile-device-group" : "--computer-group", group.name]
         }
@@ -51,7 +54,16 @@ actor TakeoverImportService {
                    "JAMF_ENVIRONMENT_ID": settings.environmentID,
                    "JAMF_URL": settings.platformURL,
                    "JAMF_CLI_NO_UPDATE_CHECK": "1", "JAMF_CLI_NO_HINTS": "1"]
+        let commandLine = "jamf-cli " + args.joined(separator: " ")
+        ActivityLog.log(.info, "jamf-cli", "Running: \(commandLine)")
+        let started = Date()
         let result = try await run(executable, args, env, timeout: 900)
+        let duration = Date().timeIntervalSince(started)
+        ActivityLog.log(
+            result.exitCode == 0 ? .info : .error, "jamf-cli",
+            "jamf-cli exited with code \(result.exitCode) after \(String(format: "%.1f", duration)) seconds",
+            detail: "Command: \(commandLine)\n\n--- standard output ---\n\(result.stdout.isEmpty ? "(empty)" : result.stdout)\n\n--- standard error ---\n\(result.stderr.isEmpty ? "(empty)" : result.stderr)"
+        )
         let combined = result.stdout + "\n" + result.stderr
         let lower = combined.lowercased()
         let unsupportedTakeoverPhrases = ["takeover not supported", "takeover is not supported", "takeover is unsupported", "takeover not possible", "takeover is not possible", "cannot take over", "converting the profile rather than keeping it as installed"]
@@ -79,7 +91,7 @@ actor TakeoverImportService {
             return value.contains("[dry-run] would create blueprint") || value.contains("takeover supported") || unsupportedTakeoverPhrases.contains(where: { value.contains($0) }) || value.contains("refused") || value.contains("warning:")
         }
         let dropped = lines.filter { $0.lowercased().contains("dropped") || $0.lowercased().contains("discarded") }
-        return TakeoverImportResult(stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode, verdict: verdict, messages: messages, droppedKeys: dropped)
+        return TakeoverImportResult(stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode, verdict: verdict, messages: messages, droppedKeys: dropped, commandLine: commandLine, duration: duration)
     }
 
     /// Output is read while the process runs (no pipe-buffer deadlock) and the

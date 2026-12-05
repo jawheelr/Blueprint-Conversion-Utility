@@ -41,12 +41,15 @@ struct DeploymentReviewView: View {
                 Button("Preview Takeover") { Task { await model.runTakeoverImport(dryRun: true) } }.buttonStyle(.borderedProminent).controlSize(.large)
             } else {
                 VStack(spacing: 10) {
-                    Button(primaryTitle + " and Deploy Now") { Task { await model.runTakeoverImport(dryRun: false, deploymentIntent: .createAndDeploy) } }
+                    Button(model.createButtonTitle(deploying: true)) { Task { await model.runTakeoverImport(dryRun: false, deploymentIntent: .createAndDeploy) } }
                         .buttonStyle(.borderedProminent).controlSize(.large).disabled(!canDeploy || model.busy)
                         .help(canDeploy ? "Create the Blueprint and request deployment right away." : "Deployment is held for review or unavailable. Use the scope-only option instead.")
-                    Button(primaryTitle + " (Scope Only, Don't Deploy)") { Task { await model.runTakeoverImport(dryRun: false, deploymentIntent: .createOnly) } }
+                    Button(model.createButtonTitle(deploying: false)) { Task { await model.runTakeoverImport(dryRun: false, deploymentIntent: .createOnly) } }
                         .controlSize(.large).disabled(model.busy)
                         .help("Create the Blueprint with its scope but leave it undeployed. You can deploy it later from Jamf.")
+                    if !model.createButtonNote.isEmpty {
+                        Text(model.createButtonNote).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
                 }
             }
             HStack { Spacer(); Button("Cancel") { dismiss() } }
@@ -78,8 +81,4 @@ struct DeploymentReviewView: View {
     private var canDeploy: Bool { model.takeoverCapabilities.supportsDeploy && model.evaluateDeploymentSafeguards().canDeploy }
     private var verdictIcon: String { model.takeoverVerdict == .supported ? "checkmark.circle.fill" : "exclamationmark.triangle.fill" }
     private var verdictColor: Color { model.takeoverVerdict == .supported ? .green : .orange }
-    private var primaryTitle: String {
-        if model.importMode == .convert { return "Create Converted Blueprint" }
-        return model.takeoverVerdict == .supported ? "Create Takeover Blueprint" : "Import Alongside Existing Profile"
-    }
 }

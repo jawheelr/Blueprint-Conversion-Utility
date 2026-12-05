@@ -110,6 +110,8 @@ struct TakeoverImportResult: Sendable {
     let verdict: TakeoverVerdict
     let messages: [String]
     let droppedKeys: [String]
+    var commandLine: String = ""
+    var duration: TimeInterval = 0
 }
 
 

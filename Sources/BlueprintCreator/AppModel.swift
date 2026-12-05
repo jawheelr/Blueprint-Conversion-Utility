@@ -69,6 +69,7 @@ final class AppModel: ObservableObject {
     @Published var profileInspectionLoading = false
     @Published var profileSettingOverrides: [String: ProfileSettingOverride] = [:]
     @Published var showLogs = false
+    @Published var failureReport: FailureReport?
     @Published var showDeploymentReview = false
     @Published var showUpdateAvailable = false
     @Published var editorMode: BlueprintEditorMode = .gui
@@ -267,6 +268,8 @@ final class AppModel: ObservableObject {
 
 
     func launch() async {
+        let info = Bundle.main.infoDictionary
+        ActivityLog.log(.info, "App", "Blueprint Conversion Utility \(info?["CFBundleShortVersionString"] as? String ?? "?") on macOS \(ProcessInfo.processInfo.operatingSystemVersionString); connection \(activeConnectionName) (\(URLComponents(string: settings.platformURL)?.host ?? settings.platformURL))")
         await detectTakeoverCapabilities()
         status = "Validating saved Platform API connection..."
         guard complete else {
@@ -331,6 +334,7 @@ final class AppModel: ObservableObject {
                 status = "Platform API connection and configuration-profile access passed."
             }
             AppLogger.connections.info("Platform API test passed; limitedAccess=\(self.limitedAccessProblem != nil)")
+            ActivityLog.log(limitedAccessProblem == nil ? .info : .warning, "Connections", "Platform API test passed for \(activeConnectionName)", detail: permissionReportText)
         } else {
             platformTested = false
             platformAuthenticationFailed = true
@@ -338,6 +342,7 @@ final class AppModel: ObservableObject {
             alert = connectionProblem ?? "The Platform API connection test failed."
             status = "Platform API connection test failed."
             AppLogger.connections.error("Platform API test failed: \(self.connectionProblem ?? "unknown", privacy: .private)")
+            ActivityLog.log(.error, "Connections", "Platform API test failed for \(activeConnectionName): \(connectionProblem ?? "unknown")", detail: permissionReportText)
         }
     }
 
@@ -608,6 +613,7 @@ final class AppModel: ObservableObject {
             json = "Profile loading failed.\n\n\(error.localizedDescription)"
             status = "Unable to load \(profile.name)."
             alert = error.localizedDescription
+            ActivityLog.log(.error, "Profiles", "Unable to load profile \(profile.id) (\(profile.name)): \(error.localizedDescription)")
             AppLogger.errors.error("\(error.localizedDescription, privacy: .private)")
         }
 
@@ -687,6 +693,32 @@ final class AppModel: ObservableObject {
         return scalars.joined()
             .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
+    }
+
+    // MARK: - Create and deploy buttons
+
+    /// True when the app (automatically) or the administrator chose to take over the installed profile.
+    var takeoverSelected: Bool { workflowMode == .takeover && importMode == .preserveInstalled }
+
+    /// Title for the create buttons. Choosing take over is part of the button itself, so what
+    /// it will do is stated on it.
+    func createButtonTitle(deploying: Bool) -> String {
+        if dryRunEnabled { return "Turn Off Dry Run to Create" }
+        let action = takeoverSelected ? "Take Over" : (importMode == .convert ? "Create Converted Blueprint" : "Import Profile Blueprint")
+        return deploying ? action + " and Deploy Now" : action + " (Scope Only, Don't Deploy)"
+    }
+
+    /// One line under the buttons saying what they will do for the chosen approach.
+    var createButtonNote: String {
+        if takeoverSelected {
+            return takeoverVerdict == .supported
+                ? "Take over: the Blueprint adopts the profile already installed on devices, so deploying does not install a second copy."
+                : "Take over: the Blueprint is created only if jamf-cli confirms it can adopt the installed profile. Otherwise nothing is created and the reasons are shown."
+        }
+        if importMode == .convert {
+            return "Convert: the Blueprint installs beside the Classic profile and both stay active. Deploying can produce conflicting settings."
+        }
+        return ""
     }
 
     func evaluateDeploymentSafeguards() -> DeploymentEligibility {
@@ -1033,6 +1065,7 @@ final class AppModel: ObservableObject {
             )
         } catch {
             let snippet = String(error.localizedDescription.prefix(1800))
+            ActivityLog.log(.error, "Deployment", "Blueprint operation failed during \(phase)\(blueprintID.map { " (blueprint \($0) was created)" } ?? ""): \(error.localizedDescription)")
             AppLogger.errors.error("Deployment failed during \(phase, privacy: .public): \(error.localizedDescription, privacy: .private)")
             operationResult = OperationResult(
                 title: created ? "Blueprint Operation Partially Completed" : "Blueprint Operation Failed",
@@ -1308,6 +1341,11 @@ final class AppModel: ObservableObject {
         Classic Configuration Profile: Remains scoped
         Dropped keys: \(dropped)
         """
+        ActivityLog.log(
+            requestedDeployment && !deploymentValidated ? .warning : .info, "Takeover",
+            "Blueprint \(blueprintID ?? "(no ID returned)") created for profile \(profile.id). \(validationSummary)",
+            detail: details
+        )
         return OperationResult(
             title: requestedDeployment
                 ? (deploymentValidated ? "Blueprint Created and Deployed" : "Blueprint Created - Deployment Verification Incomplete")
@@ -1321,6 +1359,10 @@ final class AppModel: ObservableObject {
         guard let profile = selectedProfile else { if !automatic { alert = "Select a configuration profile." }; return }
         let evaluatedProfileID = profile.id
         let evaluatedGeneration = profileLoadGeneration
+        if !dryRun && importMode == .preserveInstalled && !takeoverCapabilities.supportsTakeoverOnly {
+            if !automatic { alert = "The bundled jamf-cli does not offer --takeover-only, so a take over cannot be created." }
+            return
+        }
         if !dryRun && importScopeMode == .overrideSelected && selectedGroup == nil { if !automatic { alert = "Select a Platform device group before creating or deploying." }; return }
         takeoverEvaluationState = .evaluating
         if !dryRun {
@@ -1331,6 +1373,9 @@ final class AppModel: ObservableObject {
         }
         busy = true; if !automatic { alert = nil }; status = dryRun ? "Evaluating profile takeover..." : "Creating imported profile Blueprint..."
         defer { busy = false }
+        ActivityLog.shared.addSecret(platformSecret)
+        ActivityLog.log(.info, "Takeover", "\(dryRun ? "Evaluating" : (deploymentIntent.requestsDeployment ? "Creating and deploying" : "Creating")) profile \(profile.id) (\(profile.name)) for \(activeConnectionName)\(automatic ? " [automatic]" : "")")
+        var lastResult: TakeoverImportResult?
         do {
             let result = try await takeoverService.execute(
                 executable: bundledTakeoverCLI, profile: profile, mobile: mobile,
@@ -1340,6 +1385,7 @@ final class AppModel: ObservableObject {
                 skipLimitations: takeoverSkipLimitations, includeUnsupported: takeoverIncludeUnsupported,
                 dryRun: dryRun, deploymentIntent: deploymentIntent, settings: settings, secret: platformSecret
             )
+            lastResult = result
             guard !Task.isCancelled, selectedProfileID == evaluatedProfileID, profileLoadGeneration == evaluatedGeneration else { return }
             takeoverVerdict = result.verdict
             takeoverMessages = Array(Set(result.messages + result.droppedKeys)).sorted()
@@ -1428,6 +1474,13 @@ final class AppModel: ObservableObject {
             status = dryRun ? "Takeover evaluation completed." : (operationResult?.title ?? "Profile Blueprint operation completed.")
         } catch {
             let detail = error.localizedDescription
+            ActivityLog.log(.error, "Takeover", "\(dryRun ? "Evaluation" : "Creation") failed for profile \(profile.id): \(detail)")
+            if !dryRun || !automatic {
+                failureReport = takeoverFailureReport(
+                    title: dryRun ? "Takeover Evaluation Failed" : (deploymentIntent.requestsDeployment ? "Create and Deploy Failed" : "Blueprint Creation Failed"),
+                    profile: profile, deploymentIntent: deploymentIntent, dryRun: dryRun, error: error, result: lastResult
+                )
+            }
             takeoverVerdict = .failed
             takeoverMessages = [detail]
             takeoverEvaluationState = .failed(detail)
@@ -1437,6 +1490,45 @@ final class AppModel: ObservableObject {
                 ? "Profile analysis was incomplete. Review jamf-cli Activity or retry."
                 : "Takeover operation failed. Classic profile was not modified."
         }
+    }
+
+    /// Builds the on-screen failure for a jamf-cli run, including the command, exit code and output.
+    private func takeoverFailureReport(
+        title: String, profile: JamfProfile, deploymentIntent: DeploymentIntent, dryRun: Bool,
+        error: Error, result: TakeoverImportResult?
+    ) -> FailureReport {
+        let summary = result.flatMap { JamfCLIOutput.summary(stdout: $0.stdout, stderr: $0.stderr) } ?? error.localizedDescription
+        var lines = [
+            "Profile: \(profile.name) (ID \(profile.id), \(mobile ? "mobile" : "computer"))",
+            "Connection: \(activeConnectionName)",
+            "Action: \(dryRun ? "Evaluate (dry run)" : (deploymentIntent.requestsDeployment ? "Create and deploy" : "Create only"))",
+            "Time: \(Date().formatted(date: .abbreviated, time: .standard))"
+        ]
+        if let result {
+            lines.append("Command: \(result.commandLine)")
+            lines.append("Exit code: \(result.exitCode) after \(String(format: "%.1f", result.duration)) seconds")
+            lines.append("")
+            lines.append("--- jamf-cli standard error ---")
+            lines.append(result.stderr.isEmpty ? "(empty)" : result.stderr)
+            lines.append("")
+            lines.append("--- jamf-cli standard output ---")
+            lines.append(result.stdout.isEmpty ? "(empty)" : result.stdout)
+        } else {
+            lines.append("")
+            lines.append("Error: \(error.localizedDescription)")
+        }
+        var next: String? = "Open View Logs for the complete record of this run."
+        if importMode == .preserveInstalled && !dryRun && (summary.lowercased().contains("take over") || summary.lowercased().contains("takeover") || summary.lowercased().contains("adopt")) {
+            next = "This profile cannot be taken over, so nothing was created. Choose Convert in Change Approach to create a Blueprint that installs beside the Classic profile, or fix the reasons listed."
+        }
+        let lower = summary.lowercased()
+        if lower.contains("403") || lower.contains("forbidden") || lower.contains("not allowed") {
+            next = "The API client may be missing a permission. Run Test Platform API in Connections to see which one."
+        } else if lower.contains("blueprint") && result?.exitCode == 0 {
+            next = "The Blueprint may already exist in Jamf. Check before retrying so a duplicate is not created."
+        }
+        let redacted = ActivityLog.shared.redact(lines.joined(separator: "\n"))
+        return FailureReport(title: title, summary: ActivityLog.shared.redact(summary), nextStep: next, details: redacted)
     }
 
     func loadBlueprintGUIFromJSON() {
@@ -1548,7 +1640,8 @@ final class AppModel: ObservableObject {
     }
 
     private func makeSourceProfiles() throws -> PlatformProfileClient {
-        try PlatformProfileClient(
+        ActivityLog.shared.addSecret(platformSecret)
+        return try PlatformProfileClient(
             url: settings.platformURL,
             clientID: settings.platformClientID,
             clientSecret: platformSecret,
@@ -1558,7 +1651,8 @@ final class AppModel: ObservableObject {
 
 
     func makePlatform() throws -> PlatformClient {
-        try PlatformClient(
+        ActivityLog.shared.addSecret(platformSecret)
+        return try PlatformClient(
             url: settings.platformURL,
             clientID: settings.platformClientID,
             clientSecret: platformSecret,
@@ -1730,6 +1824,7 @@ final class AppModel: ObservableObject {
         catch {
             alert = error.localizedDescription
             status = "Operation failed."
+            ActivityLog.log(.error, "Errors", "\(message) failed: \(error.localizedDescription)")
             AppLogger.errors.error("\(error.localizedDescription, privacy: .private)")
         }
     }
