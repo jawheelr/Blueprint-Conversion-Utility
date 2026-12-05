@@ -91,6 +91,7 @@ extension AppModel {
         } catch {
             guard generation == explorerGeneration else { return }
             explorerMessage = error.localizedDescription
+            ActivityLog.log(.error, "Blueprint", "Explorer could not list Blueprints: \(error.localizedDescription)")
             AppLogger.errors.error("Explorer list failed: \(error.localizedDescription, privacy: .private)")
         }
     }
@@ -110,6 +111,7 @@ extension AppModel {
         } catch {
             guard generation == explorerGeneration else { return }
             explorerMessage = error.localizedDescription
+            ActivityLog.log(.error, "Blueprint", "Explorer could not open Blueprint \(id): \(error.localizedDescription)")
             AppLogger.errors.error("Explorer open failed: \(error.localizedDescription, privacy: .private)")
         }
     }
@@ -187,6 +189,7 @@ extension AppModel {
                 body["steps"] = draft["steps"]
                 try await platform.updateBlueprint(id: id, body: try JSONTree.data(body))
                 AppLogger.blueprint.notice("Explorer saved a blueprint with \(self.explorerChanges.count) change(s)")
+                ActivityLog.log(.info, "Blueprint", "Explorer saved Blueprint \(id)", detail: "Changed: " + self.explorerChanges.joined(separator: ", "))
             }
             if action == .deploy || action == .saveAndDeploy {
                 phase = "Deploying"
@@ -217,6 +220,7 @@ extension AppModel {
         } catch {
             guard generation == explorerGeneration else { return }
             explorerMessage = "\(phase) failed: \(error.localizedDescription)"
+            ActivityLog.log(.error, "Blueprint", "Explorer \(action.rawValue) failed during \(phase) for Blueprint \(id): \(error.localizedDescription)")
             AppLogger.errors.error("Explorer \(action.rawValue, privacy: .public) failed during \(phase, privacy: .public): \(error.localizedDescription, privacy: .private)")
         }
     }

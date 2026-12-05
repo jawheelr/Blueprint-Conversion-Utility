@@ -35,6 +35,17 @@ enum HTTPClient {
         guard (200...299).contains(http.statusCode) else {
             let detail = String(data: data, encoding: .utf8) ?? "No response details"
             let issue = PlatformIssue.classify(status: http.statusCode, body: detail, path: path, method: method, isTokenRequest: isTokenRequest)
+            let traceHeaders = http.allHeaderFields.compactMap { key, value -> String? in
+                let name = String(describing: key)
+                let lower = name.lowercased()
+                return (lower.contains("trace") || lower.contains("request-id") || lower.contains("correlation") || lower == "date" || lower == "server")
+                    ? "\(name): \(value)" : nil
+            }.sorted()
+            ActivityLog.log(
+                .error, "Platform",
+                "\(method) \(path.isEmpty ? "(request)" : path) failed with HTTP \(http.statusCode): \(issue.title)",
+                detail: "Operation: \(operation)\nWhat to do: \(issue.fix)\n\(traceHeaders.joined(separator: "\n"))\n\nJamf response:\n\(String(detail.prefix(4000)))"
+            )
             AppLogger.errors.error("\(operation, privacy: .public) failed with HTTP \(http.statusCode, privacy: .public); capability=\(issue.capability?.rawValue ?? "none", privacy: .public)")
             throw AppFailure.platform(issue)
         }
@@ -587,8 +598,11 @@ actor PlatformClient {
             request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
 
+        let started = Date()
         let (data, response) = try await URLSession.shared.data(for: request)
         try HTTPClient.validate(response, data: data, operation: "Platform API request", path: path, method: method)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        ActivityLog.log(.debug, "Platform", "\(method) \(path) -> HTTP \(code) (\(Int(Date().timeIntervalSince(started) * 1000)) ms, \(data.count) bytes)")
         return data
     }
 }

@@ -36,6 +36,7 @@ struct ContentView: View {
         .sheet(isPresented: $model.showProfileInspector) { ProfileInspectorView().environmentObject(model) }
         .sheet(isPresented: $model.showAdvisor) { AdvisorPanel().environmentObject(model) }
         .sheet(isPresented: $model.showLogs) { LogsView() }
+        .sheet(item: $model.failureReport) { report in FailureReportView(report: report).environmentObject(model) }
         .sheet(isPresented: $model.showExplorer) { BlueprintExplorerView().environmentObject(model) }
         .sheet(isPresented: $model.showDeploymentReview) {
             DeploymentReviewView().environmentObject(model)

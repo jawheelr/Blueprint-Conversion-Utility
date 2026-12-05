@@ -125,7 +125,7 @@ struct WorkspaceRightPane: View {
         if !model.takeoverCapabilities.supportsDeploy { return "The bundled jamf-cli does not offer --deploy." }
         let safeguards = model.evaluateDeploymentSafeguards()
         if !safeguards.canDeploy && !safeguards.reasons.isEmpty { return "Deploy is held for review:\n" + safeguards.reasons.joined(separator: "\n") }
-        return "Creates the Blueprint scoped as chosen and requests deployment right away. The Classic source profile remains scoped."
+        return "Creates the Blueprint scoped as chosen and requests deployment right away. The Classic source profile remains scoped. If the Blueprint cannot take over the installed profile it installs beside it and both stay active."
     }
 
     private var primaryTitle: String {
