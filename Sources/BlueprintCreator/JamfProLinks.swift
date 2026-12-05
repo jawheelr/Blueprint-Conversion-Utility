@@ -33,7 +33,7 @@ enum HTMLText {
     static func plain(_ html: String) -> String {
         guard html.contains("<") else { return html.trimmingCharacters(in: .whitespacesAndNewlines) }
         var text = html
-        let removals = [#"(?is)<head\b.*?</head\s*>"#, #"(?is)<script\b.*?</script\s*>"#, #"(?is)<style\b.*?</style\s*>"#]
+        let removals = [#"(?is)<head\b.*?</head\b[^>]*>"#, #"(?is)<script\b.*?</script\b[^>]*>"#, #"(?is)<style\b.*?</style\b[^>]*>"#]
         for pattern in removals {
             text = text.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
         }
