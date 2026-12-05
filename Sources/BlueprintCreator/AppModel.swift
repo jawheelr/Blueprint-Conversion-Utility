@@ -695,6 +695,61 @@ final class AppModel: ObservableObject {
             .joined(separator: " ")
     }
 
+    // MARK: - Failure follow-ups
+
+    func jamfProProfileURL(id: String, mobile: Bool) -> URL? {
+        JamfProLinks.profileURL(base: settings.jamfProURL, id: id, mobile: mobile)
+    }
+
+    func setJamfProURL(_ raw: String) {
+        settings.jamfProURL = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        try? persistActiveConnection()
+    }
+
+    /// Take over was refused, so create the Blueprint as a conversion instead, keeping the same
+    /// deploy intent. The switch counts as the administrator's own choice, so the automatic
+    /// recommendation does not undo it.
+    func convertInsteadAndRetry(_ intent: DeploymentIntent) async {
+        guard !busy, let profile = selectedProfile else { return }
+        hasUserSelectedApproach = true
+        applySelectedApproach(.convert, automatic: false)
+        ActivityLog.log(.info, "Takeover", "Take over was not possible for profile \(profile.id); switching to Convert (\(intent.title))")
+        if intent.requestsUnscope {
+            requestCreateDeployAndUnscope()
+            return
+        }
+        if intent.requestsDeployment {
+            let safeguards = evaluateDeploymentSafeguards()
+            guard safeguards.canDeploy else {
+                alert = "Deployment is held for review:\n" + safeguards.reasons.joined(separator: "\n")
+                return
+            }
+        }
+        await runTakeoverImport(dryRun: false, deploymentIntent: intent)
+    }
+
+    /// The on-screen result when the Blueprint is in place but the Classic profile could not be unscoped.
+    private func unscopeFailureReport(title: String, profile: JamfProfile, error: Error, context: String) -> FailureReport {
+        let reason = error.localizedDescription
+        let first = reason.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true).first.map(String.init) ?? reason
+        var lines = [
+            "Configuration Profile: \(profile.name)",
+            "Profile ID: \(profile.id) (\(mobile ? "mobile" : "computer"))",
+            "Connection: \(activeConnectionName)",
+            "Time: \(Date().formatted(date: .abbreviated, time: .standard))"
+        ]
+        if !context.isEmpty { lines += ["", context] }
+        lines += ["", "--- Error ---", reason]
+        ActivityLog.log(.error, "Deployment", "Unscope of profile \(profile.id) failed: \(first)")
+        return FailureReport(
+            title: title,
+            summary: ActivityLog.shared.redact(first),
+            nextStep: "The Classic profile is still scoped. Open it in Jamf Pro and remove its scope by hand. The original scope was saved before the attempt in ~/Library/Application Support/Blueprint Conversion Utility/Scope Backups.",
+            details: ActivityLog.shared.redact(lines.joined(separator: "\n")),
+            actions: [.openProfile(id: profile.id, mobile: mobile)]
+        )
+    }
+
     // MARK: - Create and deploy buttons
 
     /// True when the app (automatically) or the administrator chose to take over the installed profile.
@@ -944,9 +999,10 @@ final class AppModel: ObservableObject {
                 status = "Classic Configuration Profile unscoped after explicit takeover confirmation."
                 lastTakeoverDeploymentValidated = false
             } catch {
-                operationResult = OperationResult(
+                failureReport = unscopeFailureReport(
                     title: "Configuration Profile Unscope Failed",
-                    details: "The Blueprint was not changed.\n\nConfiguration Profile: \(profile.name)\nProfile ID: \(profile.id)\n\nError: \(error.localizedDescription)"
+                    profile: profile, error: error,
+                    context: "The Blueprint was not changed.\nBlueprint ID: \(lastTakeoverBlueprintID ?? "Unknown")"
                 )
             }
         }
@@ -1067,6 +1123,14 @@ final class AppModel: ObservableObject {
             let snippet = String(error.localizedDescription.prefix(1800))
             ActivityLog.log(.error, "Deployment", "Blueprint operation failed during \(phase)\(blueprintID.map { " (blueprint \($0) was created)" } ?? ""): \(error.localizedDescription)")
             AppLogger.errors.error("Deployment failed during \(phase, privacy: .public): \(error.localizedDescription, privacy: .private)")
+            if phase == "Configuration profile update", let profile = selectedProfile {
+                failureReport = unscopeFailureReport(
+                    title: "Blueprint Deployed - Profile Unscope Failed",
+                    profile: profile, error: error,
+                    context: "Blueprint ID: \(blueprintID ?? "Unknown")\nThe Blueprint was created and distributed. The Classic profile was not changed."
+                )
+                return
+            }
             operationResult = OperationResult(
                 title: created ? "Blueprint Operation Partially Completed" : "Blueprint Operation Failed",
                 details: "Failed phase: \(phase)\nBlueprint created: \(created ? "Yes" : "No")\nBlueprint ID: \(blueprintID ?? "Not created")\nBlueprint distribution requested: \(distributed ? "Yes" : "No")\nConfiguration profile modified: \(sourceModified ? "Yes" : "No")" +
@@ -1460,9 +1524,10 @@ final class AppModel: ObservableObject {
                         )
                         lastTakeoverDeploymentValidated = false
                     } catch {
-                        operationResult = OperationResult(
+                        failureReport = unscopeFailureReport(
                             title: "Blueprint Deployed - Profile Unscope Failed",
-                            details: completion.details + "\n\nThe Blueprint remains deployed. The Classic Configuration Profile could not be unscoped.\nError: \(error.localizedDescription)"
+                            profile: profile, error: error,
+                            context: "The Blueprint remains deployed and validated.\n\n" + completion.details
                         )
                     }
                 }
@@ -1485,7 +1550,7 @@ final class AppModel: ObservableObject {
             takeoverMessages = [detail]
             takeoverEvaluationState = .failed(detail)
             applyAutomaticRecommendation(for: .failed, messages: [detail])
-            if !automatic && recommendedApproach == .unavailable { alert = detail }
+            if !automatic && recommendedApproach == .unavailable && failureReport == nil { alert = detail }
             status = recommendedApproach == .evaluationIncomplete
                 ? "Profile analysis was incomplete. Review jamf-cli Activity or retry."
                 : "Takeover operation failed. Classic profile was not modified."
@@ -1528,7 +1593,13 @@ final class AppModel: ObservableObject {
             next = "The Blueprint may already exist in Jamf. Check before retrying so a duplicate is not created."
         }
         let redacted = ActivityLog.shared.redact(lines.joined(separator: "\n"))
-        return FailureReport(title: title, summary: ActivityLog.shared.redact(summary), nextStep: next, details: redacted)
+        var actions: [FailureAction] = []
+        if !dryRun && importMode == .preserveInstalled {
+            let text = (summary + " " + (result?.stderr ?? "") + " " + (result?.stdout ?? "")).lowercased()
+            let refused = ["cannot take over", "can not take over", "rejected the profile as installed", "takeover-only", "not imported"].contains { text.contains($0) }
+            if refused { actions.append(.convertInstead(deploymentIntent)) }
+        }
+        return FailureReport(title: title, summary: ActivityLog.shared.redact(summary), nextStep: next, details: redacted, actions: actions)
     }
 
     func loadBlueprintGUIFromJSON() {
