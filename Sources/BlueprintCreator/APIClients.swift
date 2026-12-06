@@ -154,19 +154,48 @@ actor PlatformProfileClient {
             "Saved scope backup for source profile ID=\(id, privacy: .public)"
         )
 
-        let partialXML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
-            "<\(rootName)>\(modifiedScope)</\(rootName)>"
-        let partial = try await putXML(path: path, xml: partialXML)
-        guard partial.success else {
-            let issue = PlatformIssue.classify(status: partial.status, body: partial.body, path: path, method: "PUT", isTokenRequest: false)
+        let header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        let minimalScope = clearScope(existingScope, mobile: mobile, clearLimitations: false)
+        var fullDocument = originalXML
+        fullDocument.replaceSubrange(scopeRange, with: minimalScope)
+        // Escalate only when Jamf Pro answers with a conflict or server error. Each attempt is
+        // logged; the first one that is accepted is then checked by read-back.
+        var attempts: [(label: String, xml: String, pause: UInt64)] = [
+            ("scope-only update", header + "<\(rootName)>\(modifiedScope)</\(rootName)>", 0),
+            ("scope-only update, repeated", header + "<\(rootName)>\(modifiedScope)</\(rootName)>", 2),
+        ]
+        if minimalScope != modifiedScope {
+            attempts.append(("targets cleared, limitations and exclusions left as they are", header + "<\(rootName)>\(minimalScope)</\(rootName)>", 0))
+        }
+        attempts.append(("full profile with the scope replaced", fullDocument, 0))
+
+        var history: [String] = []
+        var accepted = false
+        var last: (success: Bool, status: Int, body: String) = (false, 0, "")
+        for (index, attempt) in attempts.enumerated() {
+            if attempt.pause > 0 { try await Task.sleep(nanoseconds: attempt.pause * 1_000_000_000) }
+            let result = try await putXML(path: path, xml: attempt.xml)
+            last = result
+            if result.success {
+                accepted = true
+                history.append("Attempt \(index + 1) (\(attempt.label)): accepted")
+                ActivityLog.log(.info, "Platform", "Unscope attempt \(index + 1) (\(attempt.label)) for profile \(id) was accepted")
+                break
+            }
+            history.append("Attempt \(index + 1) (\(attempt.label)): HTTP \(result.status)")
             ActivityLog.log(
                 .error, "Platform",
-                "Jamf Pro refused to unscope profile \(id) with HTTP \(partial.status)",
-                detail: "PUT \(path)\n\nRequest body (scope only):\n\(partialXML)\n\nResponse:\n\(partial.body)"
+                "Jamf Pro refused unscope attempt \(index + 1) (\(attempt.label)) for profile \(id) with HTTP \(result.status)",
+                detail: "PUT \(path)\n\nRequest body:\n\(attempt.xml)\n\nResponse:\n\(result.body)"
             )
-            let reason = [401, 403].contains(partial.status) ? issue.message : "HTTP \(partial.status): \(HTMLText.plain(partial.body))"
+            guard [409, 500, 502, 503, 504].contains(result.status) else { break }
+        }
+        guard accepted else {
+            let issue = PlatformIssue.classify(status: last.status, body: last.body, path: path, method: "PUT", isTokenRequest: false)
+            let reason = [401, 403].contains(last.status) ? issue.message : "HTTP \(last.status): \(HTMLText.plain(last.body))"
             throw AppFailure.message(
                 "Jamf could not unscope profile \(id): \(reason)\n\n" +
+                history.joined(separator: "\n") + "\n\n" +
                 "The source profile remains scoped. The blueprint is unchanged."
             )
         }
@@ -216,7 +245,12 @@ actor PlatformProfileClient {
         AppLogger.deployment.notice("Platform profile read-back verified semantically empty scope for ID=\(id, privacy: .public)")
     }
 
-    private func inspectScope(_ scopeXML: String, mobile: Bool) -> [String] {
+    private func inspectScope(_ fullScopeXML: String, mobile: Bool) -> [String] {
+        // Limitations and exclusions only narrow a scope. With every target gone they select nothing.
+        var scopeXML = fullScopeXML
+        for tag in ["limitations", "exclusions"] {
+            scopeXML = scopeXML.replacingOccurrences(of: "(?is)<\\s*\(tag)\\b[^>]*>.*?</\\s*\(tag)\\s*>", with: "", options: .regularExpression)
+        }
         var findings: [String] = []
         let allTags = mobile ? ["all_mobile_devices", "all_jss_users"] : ["all_computers", "all_jss_users"]
         for tag in allTags {
@@ -229,8 +263,21 @@ actor PlatformProfileClient {
         return findings
     }
 
-    private func clearScope(_ scopeXML: String, mobile: Bool) -> String {
+    private func clearScope(_ scopeXML: String, mobile: Bool, clearLimitations: Bool = true) -> String {
         var result = scopeXML
+        // When limitations and exclusions are to be left alone, set them aside so that targets
+        // nested inside them are not cleared either, then put them back unchanged.
+        var keptBlocks: [(placeholder: String, original: String)] = []
+        if !clearLimitations {
+            for tag in ["limitations", "exclusions"] {
+                let pattern = "(?is)<\\s*\(tag)\\b[^>]*>.*?</\\s*\(tag)\\s*>"
+                if let range = result.range(of: pattern, options: .regularExpression) {
+                    let placeholder = "<!--kept-\(tag)-->"
+                    keptBlocks.append((placeholder, String(result[range])))
+                    result.replaceSubrange(range, with: placeholder)
+                }
+            }
+        }
         let allTag = mobile ? "all_mobile_devices" : "all_computers"
         result = replaceElement(in: result, tag: allTag, body: "false")
         result = replaceElement(in: result, tag: "all_jss_users", body: "false")
@@ -244,9 +291,12 @@ actor PlatformProfileClient {
 
         // Clear limitation and exclusion targets as part of a true unscoping,
         // but only when those nodes already exist in the returned document.
-        for tag in ["limitations", "exclusions"] {
-            result = replaceElement(in: result, tag: tag, body: "")
+        if clearLimitations {
+            for tag in ["limitations", "exclusions"] {
+                result = replaceElement(in: result, tag: tag, body: "")
+            }
         }
+        for block in keptBlocks { result = result.replacingOccurrences(of: block.placeholder, with: block.original) }
         return result
     }
 
@@ -487,7 +537,7 @@ actor PlatformClient {
         _ = try await request(
             path: "blueprints/v1/blueprints/\(safeID)/deploy",
             method: "POST",
-            body: Data()
+            body: nil
         )
     }
 
@@ -528,9 +578,21 @@ actor PlatformClient {
         )
     }
 
+    /// The address of the Jamf Pro web app for this environment (the same lookup jamf-cli uses
+    /// to open Jamf Pro pages). Needs the Jamf Pro "Read JSS URL" privilege.
+    func jamfProServerURL() async throws -> String {
+        let data = try await request(path: "pro/v1/jamf-pro-server-url", method: "GET", body: nil)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let url = (object["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !url.isEmpty else {
+            throw AppFailure.message("Jamf Pro did not return its web address.")
+        }
+        return url
+    }
+
     func undeployBlueprint(id: String) async throws {
         let safeID = try Validators.requireSafeIdentifier(id, label: "Blueprint ID")
-        _ = try await request(path: "blueprints/v1/blueprints/\(safeID)/undeploy", method: "POST", body: Data())
+        _ = try await request(path: "blueprints/v1/blueprints/\(safeID)/undeploy", method: "POST", body: nil)
     }
 
     func blueprintDeploymentState(id: String) async throws -> String? {

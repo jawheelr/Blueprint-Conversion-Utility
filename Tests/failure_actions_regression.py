@@ -25,8 +25,8 @@ checks = {
     'jamf pro url saved per connection': 'var jamfProURL: String?' in models and 'case integrationExpirationDate, expiryWarningDays, jamfProURL' in models,
     'jamf pro url optional in old data': 'decodeIfPresent(String.self, forKey: .jamfProURL)' in models,
     'connections field': 'Jamf Pro URL (optional)' in conn,
-    'html cleaned': 'HTMLText.plain(partial.body)' in api,
-    'unscope refusal logged with response': 'Jamf Pro refused to unscope profile' in api and 'Request body (scope only):' in api,
+    'html cleaned': 'HTMLText.plain(last.body)' in api,
+    'unscope refusal logged with response': 'Jamf Pro refused unscope attempt' in api and 'Request body:' in api,
     'kb': 'When take over fails: Convert Instead' in kb and 'open the profile in Jamf Pro' in kb,
 }
 bad = [k for k, v in checks.items() if not v]

@@ -50,6 +50,7 @@ struct FailureReportView: View {
     let report: FailureReport
     @State private var confirmConvert = false
     @State private var askJamfProURL = false
+    @State private var findingURL = false
     @State private var jamfProURLText = ""
     @State private var jamfProURLProblem: String?
     @State private var pendingProfile: (id: String, mobile: Bool)?
@@ -111,16 +112,22 @@ struct FailureReportView: View {
                 .buttonStyle(.borderedProminent)
                 .help("Create the Blueprint as a conversion instead of taking over the installed profile")
         case .openProfile(let id, let mobile):
-            Button("Open Profile in Jamf Pro") {
-                if let url = model.jamfProProfileURL(id: id, mobile: mobile) {
-                    NSWorkspace.shared.open(url)
-                } else {
-                    pendingProfile = (id, mobile)
-                    jamfProURLText = ""
-                    jamfProURLProblem = nil
-                    askJamfProURL = true
+            Button(findingURL ? "Finding Jamf Pro..." : "Open Profile in Jamf Pro") {
+                findingURL = true
+                Task {
+                    let result = await model.resolveJamfProProfileURL(id: id, mobile: mobile)
+                    findingURL = false
+                    if let url = result.url {
+                        NSWorkspace.shared.open(url)
+                    } else {
+                        pendingProfile = (id, mobile)
+                        jamfProURLText = ""
+                        jamfProURLProblem = result.reason.map { "Could not find it automatically: \($0)" }
+                        askJamfProURL = true
+                    }
                 }
             }
+            .disabled(findingURL)
             .buttonStyle(.borderedProminent)
             .help("Open this Classic profile in Jamf Pro so you can remove its scope by hand")
         }

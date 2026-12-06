@@ -60,11 +60,34 @@ actor AppUpdateService {
             currentVersion: currentVersion,
             latestVersion: latest,
             releaseName: "Blueprint Conversion Utility \(latest)",
-            releaseNotes: "A newer release is available. Choose Download and Install to retrieve the release package and open it in the native macOS Installer.",
+            releaseNotes: await Self.releaseNotes(forTag: rawTag, currentVersion: currentVersion)
+                ?? "A newer release is available. Choose Download and Install to retrieve the release package and open it in the native macOS Installer.",
             releaseURL: finalURL,
             packageURL: packageURL,
             publishedAt: nil
         )
+    }
+
+    /// The release's own notes (what changed and why) from GitHub. Public, unauthenticated, and
+    /// nothing about the user or their Jamf tenant is sent. Returns nil when unavailable.
+    static func releaseNotes(forTag tag: String, currentVersion: String) async -> String? {
+        guard !tag.isEmpty, tag.count <= 40,
+              tag.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }),
+              let url = URL(string: "https://api.github.com/repos/jawheelr/Blueprint-Conversion-Utility/releases/tags/\(tag)") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("BlueprintConversionUtility/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return parseReleaseNotes(data)
+    }
+
+    static func parseReleaseNotes(_ data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let body = (object["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !body.isEmpty else { return nil }
+        return String(body.prefix(20_000))
     }
 
     func downloadPackage(for update: AppUpdate) async throws -> URL {

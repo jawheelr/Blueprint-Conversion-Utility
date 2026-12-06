@@ -23,7 +23,7 @@ struct UpdateAvailableView: View {
             if let update = model.availableUpdate {
                 GroupBox("Release Notes") {
                     ScrollView {
-                        Text(update.releaseNotes)
+                        Text(ReleaseNotesText.attributed(update.releaseNotes))
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -69,5 +69,38 @@ struct UpdateAvailableView: View {
         .padding(28)
         .frame(width: 680)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+enum ReleaseNotesText {
+    /// Release notes are Markdown. Keep line breaks and fall back to plain text if parsing fails.
+    static func attributed(_ markdown: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+    }
+}
+
+/// Shows the notes of the installed and the latest release in the Knowledge Base.
+struct ReleaseNotesPanel: View {
+    @State private var installed: String?
+    @State private var loading = true
+    private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Release notes for version \(version)").font(.title2.bold())
+            if loading {
+                ProgressView().controlSize(.small)
+            } else if let installed {
+                Text(ReleaseNotesText.attributed(installed)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("The notes for this version could not be loaded. Use the release page to read them.").foregroundStyle(.secondary)
+            }
+            Button("All Releases") { NSWorkspace.shared.open(AppUpdateService.repositoryURL.appendingPathComponent("releases")) }
+        }
+        .task {
+            installed = await AppUpdateService.releaseNotes(forTag: "v" + version, currentVersion: version)
+            loading = false
+        }
     }
 }

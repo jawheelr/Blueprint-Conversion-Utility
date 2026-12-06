@@ -44,7 +44,7 @@ struct BlueprintExplorerView: View {
         .confirmationDialog(model.explorerPendingAction?.title ?? "", isPresented: Binding(
             get: { model.explorerPendingAction != nil }, set: { if !$0 { model.explorerPendingAction = nil } }), titleVisibility: .visible) {
             Button(model.explorerPendingAction?.title ?? "Continue", role: model.explorerPendingAction == .undeploy ? .destructive : nil) {
-                Task { await model.confirmExplorerAction() }
+                if let action = model.explorerPendingAction { Task { await model.confirmExplorerAction(action) } }
             }
             Button("Cancel", role: .cancel) { model.explorerPendingAction = nil }
         } message: {
