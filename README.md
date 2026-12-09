@@ -253,13 +253,16 @@ The **Blueprints Explorer** (the header button, or **Blueprint > Blueprints Expl
 - 🧾 Fall back to a **Raw JSON** tab for any component the schema does not describe
 - 👥 Add or remove scope groups
 - ⚡ Edit activation conditions with the same visual editor used for new Blueprints
+- ➕ Add steps, components, payloads, declarations and settings, pre-filled from Jamf's and Apple's documentation, and move or remove them
+- 📱 Add Home Screen apps, web clips and folders with a searchable picker
+- 📊 **Deployment Status** and **Devices** show, for the selected Blueprint, how many devices succeeded, are pending or failed, which devices, and Jamf's reason for each failure (needs the devices:read and declarations:read privileges)
 - 🚀 **Deploy**, **Redeploy**, **Undeploy**, or **Save and Deploy**, each with a confirmation and a read-back of the resulting state
 
 Safeguards:
 
 - 💾 Nothing is sent to Jamf until you confirm **Save Changes**, and the confirmation lists what changed.
 - 🛑 If the Blueprint changed in Jamf after you opened it, BCU asks you to reload instead of overwriting it.
-- ✅ BCU checks for an empty name, an empty scope, missing steps or components, and over-long activation conditions before saving.
+- ✅ Errors Jamf's documentation says it will refuse (empty name or scope, missing or invalid settings, over-long conditions) stop Save. Everything less certain is shown as a warning.
 - 🔄 A deployed Blueprint shows **Out of date** after an edit until it is deployed again.
 - 🔁 Switching environments closes the Explorer and clears everything it loaded.
 

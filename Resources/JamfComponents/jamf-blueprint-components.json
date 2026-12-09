@@ -1,0 +1,1226 @@
+{
+ "apiVersion": "v0",
+ "components": {
+  "com.jamf.ddm-configuration-profile": {
+   "configuration": {
+    "description": "Configuration wrapper for one or more Apple MDM profile payloads.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "An array of Apple payload objects. Each entry represents a single\nApple MDM payload and **must** include a `payloadType` field set to\nthe Apple payload type identifier (e.g., `com.apple.domains`,\n`com.apple.wifi.managed`, `com.apple.applicationaccess`).",
+      "items": {
+       "description": "A single Apple MDM payload entry. Must contain `payloadType` to\nidentify the Apple payload, plus any payload-specific keys.",
+       "key": "item",
+       "properties": [
+        {
+         "description": "The Apple payload type identifier (e.g., `com.apple.domains`,\n`com.apple.wifi.managed`, `com.apple.applicationaccess`).",
+         "example": "com.apple.domains",
+         "key": "payloadType",
+         "required": true,
+         "type": "string"
+        }
+       ],
+       "type": "object"
+      },
+      "key": "payloadContent",
+      "minItems": 1,
+      "required": true,
+      "type": "array"
+     },
+     {
+      "description": "A human-readable name for this configuration profile, displayed on the device.",
+      "example": "Managed Domains",
+      "key": "payloadDisplayName",
+      "required": true,
+      "type": "string"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "freeform": "profile",
+   "identifier": "com.jamf.ddm-configuration-profile"
+  },
+  "com.jamf.ddm.app-managed": {
+   "configuration": {
+    "description": "Configuration for one or more volume purchasing apps.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "One or more volume purchasing app configurations to include in this component.",
+      "items": {
+       "description": "Configuration for a single volume purchasing app.",
+       "key": "item",
+       "properties": [
+        {
+         "description": "Controls whether the app can be downloaded over a cellular connection.",
+         "enum": [
+          "AlwaysOn",
+          "AlwaysOff",
+          "StoreSettings"
+         ],
+         "example": "StoreSettings",
+         "key": "AllowDownloadsOverCellular",
+         "type": "string"
+        },
+        {
+         "description": "Identifier of the volume purchasing token that licenses this app.",
+         "example": "099a8082-ae9d-70be-b377-84e4ba7459c4",
+         "key": "AppAndBookTokenId",
+         "required": true,
+         "type": "string"
+        },
+        {
+         "description": "App bundle identifier.",
+         "example": "com.microsoft.Excel",
+         "key": "AppId",
+         "required": true,
+         "type": "string"
+        },
+        {
+         "description": "volume purchasing asset identifier for the app.",
+         "example": "019a8082-19ba-794c-91f4-2cd5a02b0c72",
+         "key": "AssetId",
+         "required": true,
+         "type": "string"
+        },
+        {
+         "description": "Fine-grained app behavior settings. All fields are optional.",
+         "key": "Attributes",
+         "properties": [
+          {
+           "description": "Associated domains for the app.",
+           "example": [
+            "corp.example.com"
+           ],
+           "items": {
+            "key": "item",
+            "type": "string"
+           },
+           "key": "AssociatedDomains",
+           "type": "array"
+          },
+          {
+           "description": "Enable direct downloads for the app's associated domains.",
+           "example": false,
+           "key": "AssociatedDomainsEnableDirectDownloads",
+           "type": "boolean"
+          },
+          {
+           "description": "UUID of the network slice to use for the app's cellular connection.",
+           "example": "12345678-1234-1234-1234-123456789abc",
+           "key": "CellularSliceUUID",
+           "type": "string"
+          },
+          {
+           "description": "UUID of the DNS proxy configuration to apply to the app.",
+           "example": "87654321-4321-4321-4321-cba987654321",
+           "key": "DNSProxyUUID",
+           "type": "string"
+          },
+          {
+           "description": "Allow the user to hide the app from the home screen (requires iOS 18.1 or later). When `Lockable` is `false`, this must also be `false`.",
+           "example": true,
+           "key": "Hideable",
+           "type": "boolean"
+          },
+          {
+           "description": "Allow the user to lock the app behind Face ID or Touch ID (requires iOS 18.1 or later).",
+           "example": true,
+           "key": "Lockable",
+           "type": "boolean"
+          },
+          {
+           "description": "Require screen lock when the app uses Tap to Pay.",
+           "example": false,
+           "key": "TapToPayScreenLock",
+           "type": "boolean"
+          }
+         ],
+         "type": "object"
+        },
+        {
+         "description": "Controls whether the app updates automatically.",
+         "enum": [
+          "AlwaysOn",
+          "AlwaysOff",
+          "StoreSettings"
+         ],
+         "example": "AlwaysOn",
+         "key": "AutomaticAppUpdates",
+         "type": "string"
+        },
+        {
+         "description": "Whether the app's data is included in device backups.",
+         "example": true,
+         "key": "IncludeInBackup",
+         "type": "boolean"
+        },
+        {
+         "description": "Whether the app must be installed on devices in scope.",
+         "enum": [
+          "Required",
+          "Optional"
+         ],
+         "example": "Required",
+         "key": "Install",
+         "type": "string"
+        }
+       ],
+       "type": "object"
+      },
+      "key": "apps",
+      "minItems": 1,
+      "required": true,
+      "type": "array"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.app-managed"
+  },
+  "com.jamf.ddm.audio-accessory-settings": {
+   "configuration": {
+    "description": "Audio accessory settings configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "Temporary pairing configuration",
+      "key": "TemporaryPairing",
+      "properties": [
+       {
+        "description": "Temporary pairing configuration details",
+        "key": "Configuration",
+        "properties": [
+         {
+          "description": "Automatic unpairing time configuration",
+          "key": "UnpairingTime",
+          "properties": [
+           {
+            "description": "Local time hour (24-hour clock) for automatic unpairing. Required when Policy is \"Hour\".",
+            "format": "int32",
+            "key": "Hour",
+            "maximum": 23,
+            "minimum": 0,
+            "type": "integer"
+           },
+           {
+            "description": "A string that specifies the device's unpairing policy.",
+            "enum": [
+             "None",
+             "Hour"
+            ],
+            "key": "Policy",
+            "required": true,
+            "type": "string"
+           }
+          ],
+          "required": true,
+          "type": "object"
+         }
+        ],
+        "type": "object"
+       },
+       {
+        "default": false,
+        "description": "If true, temporary pairing of audio accessories is disabled",
+        "key": "Disabled",
+        "type": "boolean"
+       }
+      ],
+      "type": "object"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.audio-accessory-settings"
+  },
+  "com.jamf.ddm.custom-declarations": {
+   "configuration": {
+    "description": "Configuration object containing one or more Apple declarative device management declarations.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "An array of Apple declarative device management declaration objects to include in this component.",
+      "items": {
+       "description": "A single Apple declarative device management declaration entry.",
+       "key": "item",
+       "properties": [
+        {
+         "description": "The channel to which the declaration applies:\n- `SYSTEM` \u2014 applies to the system (device) channel\n- `USER` \u2014 applies to the user channel",
+         "enum": [
+          "SYSTEM",
+          "USER"
+         ],
+         "key": "channelType",
+         "required": true,
+         "type": "string"
+        },
+        {
+         "description": "The declaration group, determined by the Apple declaration type prefix:\n- `CONFIGURATION` \u2014 for `com.apple.configuration.*` types\n- `ASSET` \u2014 for `com.apple.asset.*` types",
+         "enum": [
+          "CONFIGURATION",
+          "ASSET"
+         ],
+         "key": "kind",
+         "required": true,
+         "type": "string"
+        },
+        {
+         "description": "A JSON object containing the declaration-specific keys from the Apple\ndeclaration schema. Include the `payloadkeys` fields from the corresponding\nApple declaration YAML. Additional properties are accepted to accommodate\nany Apple declaration schema.",
+         "key": "payload",
+         "required": true,
+         "type": "object"
+        },
+        {
+         "description": "An integer that identifies this declaration within the `declarations` list of\nthis request. Use this value to cross-reference declarations in other payload\nfields via the `$PAYLOAD_<payloadKey>` placeholder, which is substituted at\ndeploy time with the generated declaration identifier. The value is local to\nthe current request. It does not need to be globally unique or consistent\nacross requests.",
+         "example": 1,
+         "format": "int32",
+         "key": "payloadKey",
+         "required": true,
+         "type": "integer"
+        },
+        {
+         "description": "The Apple declarative device management declaration type identifier\n(e.g., `com.apple.configuration.passcode.settings`,\n`com.apple.asset.useridentity`).",
+         "example": "com.apple.configuration.passcode.settings",
+         "key": "type",
+         "required": true,
+         "type": "string"
+        }
+       ],
+       "type": "object"
+      },
+      "key": "declarations",
+      "maxItems": 100,
+      "minItems": 1,
+      "required": true,
+      "type": "array"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "freeform": "declarations",
+   "identifier": "com.jamf.ddm.custom-declarations"
+  },
+  "com.jamf.ddm.disk-management": {
+   "configuration": {
+    "description": "Disk management settings configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "Storage restrictions configuration",
+      "key": "Restrictions",
+      "properties": [
+       {
+        "description": "Controls whether the mode is enabled.",
+        "enum": [
+         "Allowed",
+         "Disallowed",
+         "ReadOnly"
+        ],
+        "key": "ExternalStorage",
+        "type": "string",
+        "wrapped": true
+       },
+       {
+        "description": "Controls whether the mode is enabled.",
+        "enum": [
+         "Allowed",
+         "Disallowed",
+         "ReadOnly"
+        ],
+        "key": "NetworkStorage",
+        "type": "string",
+        "wrapped": true
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "description": "Configuration version",
+      "enum": [
+       2
+      ],
+      "format": "int32",
+      "key": "version",
+      "required": true,
+      "type": "integer"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.disk-management"
+  },
+  "com.jamf.ddm.math-settings": {
+   "configuration": {
+    "description": "Math settings configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "key": "Calculator",
+      "properties": [
+       {
+        "key": "BasicMode",
+        "properties": [
+         {
+          "description": "Add the square root button to the basic calculator by replacing the +/- button.",
+          "key": "AddSquareRoot",
+          "required": true,
+          "type": "boolean"
+         }
+        ],
+        "type": "object"
+       },
+       {
+        "key": "InputModes",
+        "properties": [
+         {
+          "description": "Configures whether RPN input is enabled.",
+          "key": "RPN",
+          "required": true,
+          "type": "boolean"
+         },
+         {
+          "description": "Configures whether unit conversions are enabled.",
+          "key": "UnitConversion",
+          "required": true,
+          "type": "boolean"
+         }
+        ],
+        "type": "object"
+       },
+       {
+        "key": "MathNotesMode",
+        "properties": [
+         {
+          "description": "Controls whether the mode is enabled.",
+          "key": "Enabled",
+          "required": true,
+          "type": "boolean"
+         }
+        ],
+        "type": "object"
+       },
+       {
+        "key": "ProgrammerMode",
+        "properties": [
+         {
+          "description": "Controls whether the mode is enabled.",
+          "key": "Enabled",
+          "required": true,
+          "type": "boolean"
+         }
+        ],
+        "type": "object"
+       },
+       {
+        "key": "ScientificMode",
+        "properties": [
+         {
+          "description": "Controls whether the mode is enabled.",
+          "key": "Enabled",
+          "required": true,
+          "type": "boolean"
+         }
+        ],
+        "type": "object"
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "key": "SystemBehavior",
+      "properties": [
+       {
+        "description": "Controls whether keyboard suggestions include math solutions.",
+        "key": "KeyboardSuggestions",
+        "required": true,
+        "type": "boolean"
+       },
+       {
+        "description": "Controls whether Math Notes is allowed in other apps such as Notes.",
+        "key": "MathNotes",
+        "required": true,
+        "type": "boolean"
+       }
+      ],
+      "type": "object"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.math-settings"
+  },
+  "com.jamf.ddm.passcode-settings": {
+   "configuration": {
+    "description": "Passcode settings configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "Change at next auth",
+      "key": "ChangeAtNextAuth",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "key": "CustomRegex",
+      "properties": [
+       {
+        "additionalProperties": {
+         "key": "*",
+         "type": "string"
+        },
+        "description": "Map of OS language ID to a localized description. Use the special `default` key for languages that the dictionary doesn't contain.",
+        "example": {
+         "en-US": "Must be 16 digits long."
+        },
+        "key": "Description",
+        "type": "object"
+       },
+       {
+        "description": "Regular expression",
+        "example": "[0-9]{16}",
+        "key": "Regex",
+        "maxLength": 2048,
+        "type": "string"
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "description": "Failed attempts reset in minutes",
+      "example": 5,
+      "format": "int32",
+      "key": "FailedAttemptsResetInMinutes",
+      "minimum": 0,
+      "type": "integer",
+      "wrapped": true
+     },
+     {
+      "default": 11,
+      "description": "Maximum failed attempts",
+      "example": 10,
+      "format": "int32",
+      "key": "MaximumFailedAttempts",
+      "maximum": 11,
+      "minimum": 2,
+      "type": "integer",
+      "wrapped": true
+     },
+     {
+      "description": "Maximum grace period in minutes",
+      "example": 2,
+      "format": "int32",
+      "key": "MaximumGracePeriodInMinutes",
+      "minimum": 0,
+      "type": "integer",
+      "wrapped": true
+     },
+     {
+      "description": "Maximum inactivity in minutes",
+      "example": 10,
+      "format": "int32",
+      "key": "MaximumInactivityInMinutes",
+      "maximum": 15,
+      "minimum": 0,
+      "type": "integer",
+      "wrapped": true
+     },
+     {
+      "description": "Maximum passcode age in days",
+      "example": 14,
+      "format": "int32",
+      "key": "MaximumPasscodeAgeInDays",
+      "maximum": 730,
+      "minimum": 0,
+      "type": "integer",
+      "wrapped": true
+     },
+     {
+      "default": 0,
+      "description": "Minimum complex characters",
+      "example": 1,
+      "format": "int32",
+      "key": "MinimumComplexCharacters",
+      "maximum": 4,
+      "minimum": 0,
+      "type": "integer",
+      "wrapped": true
+     },
+     {
+      "default": 0,
+      "description": "Minimum length",
+      "example": 8,
+      "format": "int32",
+      "key": "MinimumLength",
+      "maximum": 16,
+      "minimum": 0,
+      "type": "integer",
+      "wrapped": true
+     },
+     {
+      "description": "Passcode reuse limit",
+      "example": 10,
+      "format": "int32",
+      "key": "PasscodeReuseLimit",
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer",
+      "wrapped": true
+     },
+     {
+      "description": "Require alphanumeric passcode",
+      "key": "RequireAlphanumericPasscode",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "description": "Require complex passcode",
+      "key": "RequireComplexPasscode",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "description": "Require passcode",
+      "key": "RequirePasscode",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "description": "Configuration version",
+      "enum": [
+       2
+      ],
+      "format": "int32",
+      "key": "version",
+      "required": true,
+      "type": "integer"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.passcode-settings"
+  },
+  "com.jamf.ddm.safari-bookmarks": {
+   "configuration": {
+    "description": "Safari bookmarks configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "A dictionary that specifies a set of managed bookmarks",
+      "items": {
+       "key": "item",
+       "properties": [
+        {
+         "description": "A list of bookmarks",
+         "items": {
+          "discriminator": "Type",
+          "key": "item",
+          "type": "oneOf",
+          "variants": {
+           "BOOKMARK": {
+            "key": "BOOKMARK",
+            "properties": [
+             {
+              "description": "The title of the bookmark shown in Safari",
+              "key": "Title",
+              "minLength": 1,
+              "required": true,
+              "type": "string"
+             },
+             {
+              "enum": [
+               "BOOKMARK"
+              ],
+              "key": "Type",
+              "required": true,
+              "type": "string"
+             },
+             {
+              "description": "The URL for the bookmark item",
+              "key": "URL",
+              "minLength": 1,
+              "required": true,
+              "type": "string"
+             }
+            ],
+            "type": "object"
+           },
+           "FOLDER": {
+            "key": "FOLDER",
+            "properties": [
+             {
+              "description": "An array of bookmarks for each bookmark in the folder",
+              "items": {
+               "key": "item",
+               "properties": [
+                {
+                 "description": "The title of the bookmark shown in Safari",
+                 "key": "Title",
+                 "minLength": 1,
+                 "required": true,
+                 "type": "string"
+                },
+                {
+                 "enum": [
+                  "BOOKMARK"
+                 ],
+                 "key": "Type",
+                 "required": true,
+                 "type": "string"
+                },
+                {
+                 "description": "The URL for the bookmark item",
+                 "key": "URL",
+                 "minLength": 1,
+                 "required": true,
+                 "type": "string"
+                }
+               ],
+               "type": "object"
+              },
+              "key": "Folder",
+              "type": "array"
+             },
+             {
+              "description": "The title of the folder shown in Safari",
+              "key": "Title",
+              "minLength": 1,
+              "required": true,
+              "type": "string"
+             },
+             {
+              "enum": [
+               "FOLDER"
+              ],
+              "key": "Type",
+              "required": true,
+              "type": "string"
+             }
+            ],
+            "type": "object"
+           }
+          }
+         },
+         "key": "Bookmarks",
+         "required": true,
+         "type": "array"
+        },
+        {
+         "description": "A string that specifies the unique identifier for this group of managed bookmarks",
+         "key": "GroupIdentifier",
+         "minLength": 1,
+         "required": true,
+         "type": "string"
+        },
+        {
+         "description": "The name of the bookmarks folder",
+         "key": "Title",
+         "minLength": 1,
+         "required": true,
+         "type": "string"
+        }
+       ],
+       "type": "object"
+      },
+      "key": "ManagedBookmarks",
+      "minItems": 1,
+      "required": true,
+      "type": "array"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.safari-bookmarks"
+  },
+  "com.jamf.ddm.safari-extensions": {
+   "configuration": {
+    "description": "Safari extensions configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "additionalProperties": {
+       "key": "*",
+       "properties": [
+        {
+         "description": "Allowed domains",
+         "items": {
+          "key": "item",
+          "properties": [
+           {
+            "description": "Domain",
+            "key": "Domain",
+            "minLength": 1,
+            "required": true,
+            "type": "string"
+           }
+          ],
+          "type": "object"
+         },
+         "key": "AllowedDomains",
+         "type": "array"
+        },
+        {
+         "description": "Denied domains",
+         "items": {
+          "key": "item",
+          "properties": [
+           {
+            "description": "Domain",
+            "key": "Domain",
+            "minLength": 1,
+            "required": true,
+            "type": "string"
+           }
+          ],
+          "type": "object"
+         },
+         "key": "DeniedDomains",
+         "type": "array"
+        },
+        {
+         "description": "Private Browsing state",
+         "enum": [
+          "Allowed",
+          "AlwaysOn",
+          "AlwaysOff"
+         ],
+         "key": "PrivateBrowsing",
+         "type": "string"
+        },
+        {
+         "description": "Extension state",
+         "enum": [
+          "Allowed",
+          "AlwaysOn",
+          "AlwaysOff"
+         ],
+         "key": "State",
+         "type": "string"
+        }
+       ],
+       "type": "object"
+      },
+      "key": "ManagedExtensions",
+      "required": true,
+      "type": "object"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.safari-extensions"
+  },
+  "com.jamf.ddm.safari-settings": {
+   "configuration": {
+    "description": "Safari settings configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "The policy Safari uses for managing cookies",
+      "enum": [
+       "Never",
+       "CurrentWebsite",
+       "VisitedWebsites",
+       "Always"
+      ],
+      "key": "AcceptCookies",
+      "type": "string",
+      "wrapped": true
+     },
+     {
+      "description": "If false, the system forces fraud warnings on in Safari",
+      "key": "AllowDisablingFraudWarning",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "description": "If false, the system disables clearing history in Safari",
+      "key": "AllowHistoryClearing",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "description": "If false, the system disables JavaScript in Safari",
+      "key": "AllowJavaScript",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "description": "If false, the system disables popups in Safari",
+      "key": "AllowPopups",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "description": "If false, the system disables private browsing in Safari",
+      "key": "AllowPrivateBrowsing",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "description": "If false, the system disables summarization of content in Safari",
+      "key": "AllowSummary",
+      "type": "boolean",
+      "wrapped": true
+     },
+     {
+      "key": "NewTabStartPage",
+      "properties": [
+       {
+        "description": "The composed identifier of the extension that provides the start page",
+        "example": "com.example.extension (ABC1234567)",
+        "key": "ExtensionIdentifier",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9\\-]*(?:\\.[a-zA-Z0-9\\-]+)+ \\([A-Z0-9]{10}\\)$",
+        "type": "string"
+       },
+       {
+        "description": "The URL of the homepage which needs to start with https:// or http://",
+        "example": "https://example.com",
+        "key": "HomepageURL",
+        "pattern": "^https?://.*$",
+        "type": "string"
+       },
+       {
+        "description": "Sets the start page type in Safari",
+        "enum": [
+         "Start",
+         "Home",
+         "Extension"
+        ],
+        "key": "PageType",
+        "type": "string"
+       }
+      ],
+      "type": "object"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.safari-settings"
+  },
+  "com.jamf.ddm.software-update-settings": {
+   "configuration": {
+    "description": "Software update settings configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "key": "AllowStandardUserOSUpdates",
+      "properties": [
+       {
+        "key": "Enabled",
+        "required": true,
+        "type": "boolean"
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "key": "AutomaticActions",
+      "properties": [
+       {
+        "enum": [
+         "Allowed",
+         "AlwaysOn",
+         "AlwaysOff"
+        ],
+        "key": "Download",
+        "type": "string",
+        "wrapped": true
+       },
+       {
+        "enum": [
+         "Allowed",
+         "AlwaysOn",
+         "AlwaysOff"
+        ],
+        "key": "InstallOSUpdates",
+        "type": "string",
+        "wrapped": true
+       },
+       {
+        "enum": [
+         "Allowed",
+         "AlwaysOn",
+         "AlwaysOff"
+        ],
+        "key": "InstallSecurityUpdate",
+        "type": "string",
+        "wrapped": true
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "key": "Beta",
+      "properties": [
+       {
+        "items": {
+         "key": "item",
+         "properties": [
+          {
+           "key": "Description",
+           "maxLength": 1000,
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "key": "Token",
+           "maxLength": 1000,
+           "minLength": 1,
+           "type": "string"
+          }
+         ],
+         "type": "object"
+        },
+        "key": "OfferPrograms",
+        "maxItems": 100,
+        "type": "array"
+       },
+       {
+        "enum": [
+         "Allowed",
+         "AlwaysOn",
+         "AlwaysOff"
+        ],
+        "key": "ProgramEnrollment",
+        "required": true,
+        "type": "string"
+       },
+       {
+        "key": "RequireProgram",
+        "properties": [
+         {
+          "key": "Description",
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+         },
+         {
+          "key": "Token",
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+         }
+        ],
+        "type": "object"
+       }
+      ],
+      "type": "object",
+      "wrapped": true
+     },
+     {
+      "key": "Deferrals",
+      "properties": [
+       {
+        "format": "int32",
+        "key": "CombinedPeriodInDays",
+        "maximum": 90,
+        "minimum": 1,
+        "type": "integer",
+        "wrapped": true
+       },
+       {
+        "format": "int32",
+        "key": "MajorPeriodInDays",
+        "maximum": 90,
+        "minimum": 1,
+        "type": "integer",
+        "wrapped": true
+       },
+       {
+        "format": "int32",
+        "key": "MinorPeriodInDays",
+        "maximum": 90,
+        "minimum": 1,
+        "type": "integer",
+        "wrapped": true
+       },
+       {
+        "format": "int32",
+        "key": "SystemPeriodInDays",
+        "maximum": 90,
+        "minimum": 1,
+        "type": "integer",
+        "wrapped": true
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "key": "Notifications",
+      "properties": [
+       {
+        "key": "Enabled",
+        "required": true,
+        "type": "boolean"
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "key": "RapidSecurityResponse",
+      "properties": [
+       {
+        "key": "Enable",
+        "properties": [
+         {
+          "key": "Enabled",
+          "required": true,
+          "type": "boolean"
+         }
+        ],
+        "type": "object"
+       },
+       {
+        "key": "EnableRollback",
+        "properties": [
+         {
+          "key": "Enabled",
+          "required": true,
+          "type": "boolean"
+         }
+        ],
+        "type": "object"
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "enum": [
+       "All",
+       "Oldest",
+       "Newest"
+      ],
+      "key": "RecommendedCadence",
+      "type": "string",
+      "wrapped": true
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.software-update-settings"
+  },
+  "com.jamf.ddm.sw-updates": {
+   "configuration": {
+    "description": "Software update enforcement configuration.",
+    "key": "configuration",
+    "properties": [
+     {
+      "description": "The device local time (HH:MM) when the update should be installed",
+      "example": "16:00",
+      "key": "deploymentTime",
+      "type": "string"
+     },
+     {
+      "description": "URL of a web page with the details about the enforced update",
+      "format": "uri",
+      "key": "detailsURL",
+      "type": "string",
+      "wrapped": true
+     },
+     {
+      "description": "The number of days after the OS update release",
+      "example": 14,
+      "format": "int32",
+      "key": "enforceAfterDays",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+     },
+     {
+      "enum": [
+       "AUTOMATIC",
+       "MANUAL"
+      ],
+      "key": "enforcementType",
+      "required": true,
+      "type": "string"
+     },
+     {
+      "description": "Rules for semantic update strategy",
+      "key": "rules",
+      "properties": [
+       {
+        "description": "Configuration for a specific update type",
+        "key": "minor",
+        "properties": [
+         {
+          "description": "The device local time (HH:MM) when the update should be installed",
+          "example": "16:00",
+          "key": "deploymentTime",
+          "required": true,
+          "type": "string"
+         },
+         {
+          "description": "The number of days after the OS update release",
+          "example": 14,
+          "format": "int32",
+          "key": "enforceAfterDays",
+          "maximum": 30,
+          "minimum": 0,
+          "required": true,
+          "type": "integer"
+         }
+        ],
+        "required": true,
+        "type": "object"
+       }
+      ],
+      "type": "object"
+     },
+     {
+      "enum": [
+       "LATEST",
+       "SEMANTIC"
+      ],
+      "key": "strategy",
+      "type": "string"
+     },
+     {
+      "description": "Local time of the device until which update must be performed",
+      "example": "2025-07-10T10:45:06.809",
+      "format": "date-time",
+      "key": "targetLocalDateTime",
+      "type": "string"
+     },
+     {
+      "description": "Target OS version in semantic versioning format",
+      "example": "15.0.1",
+      "key": "targetOSVersion",
+      "pattern": "^[1-9]\\d?(?:\\.(?:\\d|[1-9]\\d)){1,2}$",
+      "type": "string"
+     }
+    ],
+    "required": true,
+    "type": "object"
+   },
+   "identifier": "com.jamf.ddm.sw-updates"
+  }
+ },
+ "formatVersion": 1,
+ "limits": {
+  "componentsMax": 100,
+  "componentsMin": 1,
+  "descriptionMax": 2000,
+  "nameMax": 200,
+  "nameMin": 1,
+  "predicateMax": 10000,
+  "stepNameMax": 200,
+  "stepsMax": 10
+ },
+ "source": "Jamf Platform Blueprints API (OpenAPI)",
+ "unsupportedPayloadTypes": [
+  "com.apple.font",
+  "com.apple.webClip.managed"
+ ]
+}

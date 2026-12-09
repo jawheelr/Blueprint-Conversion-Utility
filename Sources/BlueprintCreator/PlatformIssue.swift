@@ -2,7 +2,7 @@ import Foundation
 
 /// Something the Platform API client may be allowed or refused to do.
 enum PlatformCapability: String, CaseIterable, Identifiable, Sendable {
-    case token, profilesRead, groupsRead, blueprintsRead
+    case token, profilesRead, groupsRead, blueprintsRead, devicesRead, declarationsRead
     case profilesUpdate, blueprintsCreate, blueprintsUpdate, blueprintsDeploy
 
     var id: String { rawValue }
@@ -15,6 +15,8 @@ enum PlatformCapability: String, CaseIterable, Identifiable, Sendable {
         case .blueprintsRead: return "Blueprints (read)"
         case .profilesUpdate: return "Configuration profiles (update scope)"
         case .blueprintsCreate: return "Blueprints (create)"
+        case .devicesRead: return "Devices (read)"
+        case .declarationsRead: return "Declaration reports (read)"
         case .blueprintsUpdate: return "Blueprints (update)"
         case .blueprintsDeploy: return "Blueprints (deploy and undeploy)"
         }
@@ -29,6 +31,8 @@ enum PlatformCapability: String, CaseIterable, Identifiable, Sendable {
         case .blueprintsRead: return "Deployment > Blueprints: Read"
         case .profilesUpdate: return "Deployment > Configuration Profiles: Update"
         case .blueprintsCreate: return "Deployment > Blueprints: Create"
+        case .devicesRead: return "Inventory > Devices: Read (devices:read)"
+        case .declarationsRead: return "Declarations: Read (declarations:read)"
         case .blueprintsUpdate: return "Deployment > Blueprints: Update"
         case .blueprintsDeploy: return "Deployment > Blueprints: Deploy"
         }
@@ -50,6 +54,8 @@ enum PlatformCapability: String, CaseIterable, Identifiable, Sendable {
         case .blueprintsRead: return "Blueprints Explorer and deployment checks"
         case .profilesUpdate: return "Removing the source profile's scope (unscope)"
         case .blueprintsCreate: return "Creating Blueprints"
+        case .devicesRead: return "Optional: naming devices in the Devices view of Deployment Status"
+        case .declarationsRead: return "Optional: showing which devices failed and why in the Devices view"
         case .blueprintsUpdate: return "Saving edits in the Blueprints Explorer"
         case .blueprintsDeploy: return "Deploying and undeploying Blueprints"
         }
@@ -78,8 +84,11 @@ struct PlatformIssue: Sendable, Equatable {
     static func capability(path: String, method: String) -> PlatformCapability? {
         let lower = path.lowercased()
         let verb = method.uppercased()
+        if lower.contains("proclassic/mobiledeviceapplications") { return nil }
+        if lower.contains("ddm/report") { return .declarationsRead }
         if lower.contains("proclassic") { return verb == "GET" ? .profilesRead : .profilesUpdate }
         if lower.contains("device-groups") { return .groupsRead }
+        if lower.contains("devices/v1/devices") { return .devicesRead }
         if lower.contains("blueprint-components") { return .blueprintsRead }
         if lower.contains("blueprints") {
             if lower.hasSuffix("/deploy") || lower.hasSuffix("/undeploy") { return .blueprintsDeploy }

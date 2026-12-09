@@ -189,6 +189,38 @@ struct KnowledgeBaseView: View {
                 "Whole numbers stay whole numbers, and true/false values stay true/false."
             ])
             note("Jamf validates component settings loosely, so a value can be accepted by the API and still not do what you expect. Check the Apple description and test on a non-production Blueprint first.")
+            subsection("Adding steps, components and settings")
+            bullets([
+                "Add step with... and Add component to... in the outline offer every component Jamf documents and your tenant supports. A new one is created already filled in with the documented defaults and required settings.",
+                "Apple configuration profile payload... and Apple declaration... open a searchable list of Apple's definitions. Jamf does not accept com.apple.font or com.apple.webClip.managed payloads, so they are left out.",
+                "In a component, Add setting lists the settings that are not set yet, required ones first. Add all required settings fills in every missing required one. Add Item on a list creates an item with its required parts filled in.",
+                "Add custom setting... lets you add a name and value that no documentation describes. It is flagged because nothing can check it.",
+                "The ... menu beside a step or component moves it up or down, or removes it. Removing only changes the draft until you save, and Revert brings it back.",
+                "A blueprint can have at most 10 steps, and a step 1 to 100 components. Autofill never overwrites a value you typed."
+            ])
+            subsection("Deployment status and failures")
+            bullets([
+                "Deployment Status in the footer shows how many devices succeeded, are pending or failed for the blueprint you have selected. Only that blueprint is requested from Jamf, so nothing is loaded for the others.",
+                "The blueprint list shows the same counts under each name, and they refresh after you deploy or undeploy.",
+                "Devices (on each row, and in the footer for the open blueprint) names the devices that failed, are pending or succeeded. Filter by result, search by name, or copy the names or a CSV.",
+                "Open Error details on a failed device for each failed setting: the step and component, Jamf's error code and message, the channel and the declaration identifier. Copy Error Report copies one device, and Copy Failed Report copies every failed device.",
+                "Large groups load a page of 100 devices at a time. Check next 100 adds the next page, Check all remaining does the rest (Stop ends it early), and up to 20,000 devices in scope can be listed. Filters and search apply to the devices checked so far.",
+                "Counts need blueprints:read. Devices also needs devices:read and declarations:read (and device-groups:read) on the API client. Test Platform API checks them, and the Devices window warns and names what to grant if one is missing."
+            ])
+            subsection("Home Screen Layout: apps and web clips")
+            bullets([
+                "In a Home Screen Layout payload, the Dock and each page have Add app or web clip... It opens a search over your Jamf Pro apps and Apple's built-in apps. Search by name or bundle ID, click several apps to select them, then add them together.",
+                "If an app is not listed, type its bundle ID in the search box and choose Use this bundle ID as typed. The Web Clip tab takes a name and a web address that starts with https:// or http://.",
+                "Add folder creates a folder you can fill the same way, and Add page adds a page. Apps already on the layout are marked Already on a page.",
+                "Your Jamf Pro apps come from the Classic API, which needs the Read Mobile Device Apps privilege on the API client. Without it the list shows Apple's apps only and a note says why."
+            ])
+            subsection("Errors and warnings")
+            paragraph("The editor checks your draft as you work, using Jamf's Blueprints API documentation and Apple's device-management schema. Problems show next to the field, as a count beside the step or component in the outline, and in the Problems list above the footer, where Show jumps to the place and a button applies the suggested fix.")
+            bullets([
+                "Errors (red) are things Jamf's documentation says it will refuse: a missing required setting, a wrong type, a value outside its range or choices, a payload with no payloadType, an unsupported payload type, a declaration key used twice, an asset reference that points at nothing, or a name, step or condition over its length limit. Save and Save and Deploy stay disabled until they are fixed.",
+                "Warnings (orange) are less certain: a setting the documentation does not list, an unknown payload or declaration type, a deprecated or removed Apple key, or an Apple-required key that Jamf does not require. You can still save, and the confirmation lists them.",
+                "A rule can be wrong or out of date. If Jamf refuses something these checks allowed, the message from Jamf is shown as it is. Tell us so the rule can be added."
+            ])
             subsection("Saving")
             numbered([
                 "Edit what you need. The footer counts unsaved changes.",
