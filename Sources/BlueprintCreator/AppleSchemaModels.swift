@@ -86,6 +86,10 @@ struct AppleSchemaKey: Decodable, Identifiable, Hashable {
     let supportedOS: [String: JSONDocumentValue]?
     let recursiveReference: Bool?
     let children: [AppleSchemaKey]
+    /// Set only for keys built from Jamf's own component documentation (see JamfSchemaAdapter).
+    var jamfNode: JamfNode? = nil
+    /// The schema of one list item, for lists built from Jamf's documentation.
+    var itemSchema: [AppleSchemaKey] = []
 
     enum CodingKeys: String, CodingKey {
         case key, path, pathString, wildcard, title, description, type, presence, format, values, range, repetition, combinetype, supportedOS, recursiveReference, children

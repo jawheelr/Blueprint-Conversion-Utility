@@ -21,7 +21,7 @@ checks={
 'stale guard':'explorerGeneration' in ext and 'guard generation == explorerGeneration' in ext,
 'confirmation':'explorerPendingAction' in ext and 'confirmationDialog' in view,
 'conflict check':'changed in Jamf after you opened it' in ext,
-'validation':'Scope needs at least one device group' in ext and 'The name cannot be empty' in ext,
+'validation':'Scope needs at least one device group' in Path('Sources/BlueprintCreator/BlueprintValidator.swift').read_text() and 'The name cannot be empty' in Path('Sources/BlueprintCreator/BlueprintValidator.swift').read_text(),
 'full arrays sent':'body["steps"] = draft["steps"]' in ext and 'body["scope"] = draft["scope"]' in ext,
 'dirty discard':'Discard unsaved changes' in view,
 'raw json fallback':'Raw JSON' in comp and 'Apply JSON' in comp,

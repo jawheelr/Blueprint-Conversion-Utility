@@ -51,12 +51,37 @@ final class AppModel: ObservableObject {
     @Published var permissionReport: [PermissionCheck] = []
     @Published var explorerBlueprints: [ExplorerBlueprintSummary] = []
     @Published var explorerSelectedID: String?
-    @Published var explorerDraft: [String: Any]?
+    @Published var explorerDraft: [String: Any]? { didSet { explorerRevalidate() } }
+    @Published var explorerIssues: [BlueprintIssue] = []
+    @Published var jamfCatalog: JamfComponentCatalog? { didSet { explorerRevalidate() } }
+    /// Component identifiers the tenant offers, once loaded. Nil means not known yet.
+    @Published var availableComponentIDs: Set<String>? { didSet { explorerRevalidate() } }
+    @Published var deviceResults: [DeviceDeployment] = []
+    @Published var deviceResultsBlueprintID: String?
+    @Published var deviceResultsLoading = false
+    @Published var deviceResultsProgress: String?
+    @Published var deviceResultsNote: String?
+    @Published var deviceResultsTotal = 0
+    @Published var deviceResultsDenied: Set<PlatformCapability> = []
+    var deviceResultsQueue: [String] = []
+    var deviceResultsStop = false
+    /// Identifies the latest device check, so one that was superseded by another blueprint never writes its results.
+    var deviceResultsRun = UUID()
+    @Published var showDeploymentStatus = false
+    @Published var explorerReports: [String: DeploymentReport] = [:]
+    @Published var explorerReportErrors: [String: String] = [:]
+    @Published var explorerReportsLoading = false
+    @Published var explorerReportsUpdated: Date?
+    @Published var homeScreenApps: [HomeScreenApp] = []
+    @Published var homeScreenAppsLoading = false
+    @Published var homeScreenAppsNote: String?
+    var homeScreenAppsLoaded = false
+    @Published var explorerSchemaVersion = 0
     @Published var explorerOriginal: [String: Any]?
     @Published var explorerLoading = false
     @Published var explorerWorking = false
     @Published var explorerMessage: String?
-    @Published var explorerSchema: AppleSchemaCatalog?
+    @Published var explorerSchema: AppleSchemaCatalog? { didSet { explorerRevalidate() } }
     @Published var explorerPendingAction: ExplorerAction?
     var explorerGeneration = 0
     @Published var showProfileInspector = false

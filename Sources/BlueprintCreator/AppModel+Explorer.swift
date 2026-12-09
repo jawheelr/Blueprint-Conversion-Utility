@@ -66,6 +66,253 @@ extension AppModel {
         explorerWorking = false
         explorerMessage = nil
         explorerPendingAction = nil
+        availableComponentIDs = nil
+        homeScreenApps = []
+        explorerReports = [:]
+        explorerReportErrors = [:]
+        explorerReportsUpdated = nil
+        explorerReportsLoading = false
+        showDeploymentStatus = false
+        deviceResults = []
+        deviceResultsBlueprintID = nil
+        deviceResultsLoading = false
+        deviceResultsProgress = nil
+        deviceResultsNote = nil
+        deviceResultsTotal = 0
+        deviceResultsQueue = []
+        deviceResultsDenied = []
+        deviceResultsStop = true
+        homeScreenAppsLoaded = false
+        homeScreenAppsNote = nil
+    }
+
+    /// Loads Jamf Pro's mobile apps once per session. Apple's apps and typing a bundle ID work without it.
+    func loadHomeScreenAppsIfNeeded() async {
+        guard !homeScreenAppsLoaded, !homeScreenAppsLoading else { return }
+        guard ready else { homeScreenAppsNote = "Connect to Jamf to also search your Jamf Pro apps. Apple's apps are listed below."; return }
+        homeScreenAppsLoading = true
+        defer { homeScreenAppsLoading = false }
+        do {
+            let apps = try await makePlatform().listMobileApps()
+            homeScreenApps = apps
+            homeScreenAppsLoaded = true
+            homeScreenAppsNote = apps.isEmpty ? "Jamf Pro has no mobile apps yet. Apple's apps are listed, or type a bundle ID." : nil
+        } catch {
+            homeScreenAppsNote = "Could not load your Jamf Pro apps (\(error.localizedDescription)). Apple's apps are listed, or type a bundle ID. Reading apps needs the Read Mobile Device Apps privilege."
+        }
+    }
+
+    /// Blueprints that are, or may be, on devices. Ones never deployed have nothing to report.
+    var explorerReportable: [ExplorerBlueprintSummary] { explorerBlueprints.filter { $0.state.uppercased() != "NOT_DEPLOYED" } }
+
+    /// Fetches the status report for one blueprint. Only the blueprint being looked at is ever requested.
+    func loadDeploymentReport(id: String) async {
+        guard ready, !explorerReportsLoading else { return }
+        let generation = explorerGeneration
+        explorerReportsLoading = true
+        defer { if generation == explorerGeneration { explorerReportsLoading = false } }
+        guard let platform = try? makePlatform() else { return }
+        do {
+            let report = try await platform.blueprintReport(id: id)
+            guard generation == explorerGeneration else { return }
+            explorerReports[id] = report
+            explorerReportErrors[id] = nil
+        } catch {
+            guard generation == explorerGeneration else { return }
+            explorerReportErrors[id] = error.localizedDescription
+        }
+        explorerReportsUpdated = Date()
+    }
+
+    static let deviceResultsPageSize = 100
+    static let deviceResultsMemberCap = 20_000
+
+    /// What went wrong reading one device, kept so the window can say which privilege is missing.
+    private struct DeviceCheck: Sendable {
+        var device: DeviceDeployment?
+        var denied: Set<PlatformCapability> = []
+        var failure: String?
+    }
+
+    /// Names which devices succeeded, are pending or failed for a blueprint. It reads the blueprint's scope groups and
+    /// their member devices, then checks the first page of devices. Use `loadMoreDeviceResults` for the rest.
+    func loadDeviceResults(blueprintID: String) async {
+        guard ready else { return }
+        let generation = explorerGeneration
+        let run = UUID()
+        deviceResultsRun = run
+        deviceResultsLoading = true
+        deviceResultsStop = false
+        deviceResultsBlueprintID = blueprintID
+        deviceResults = []
+        deviceResultsQueue = []
+        deviceResultsTotal = 0
+        deviceResultsDenied = []
+        deviceResultsNote = nil
+        deviceResultsProgress = "Reading the blueprint's scope..."
+        do {
+            let platform = try makePlatform()
+            let blueprint = try await fetchExplorerBlueprint(blueprintID)
+            guard run == deviceResultsRun else { return }
+            let groups = ((blueprint["scope"] as? [String: Any])?["deviceGroups"] as? [Any])?.compactMap { $0 as? String } ?? []
+            guard !groups.isEmpty else { deviceResultsNote = "This blueprint is not scoped to any device group."; deviceResultsLoading = false; deviceResultsProgress = nil; return }
+            var ids: [String] = []
+            var seen = Set<String>()
+            for group in groups {
+                let members = try await platform.deviceGroupMemberIDs(groupID: group, limit: Self.deviceResultsMemberCap)
+                for id in members where seen.insert(id).inserted { ids.append(id) }
+                guard run == deviceResultsRun else { return }
+                deviceResultsProgress = "Found \(ids.count) devices in scope..."
+            }
+            guard generation == explorerGeneration, run == deviceResultsRun else { return }
+            guard !ids.isEmpty else { deviceResultsNote = "The scoped groups have no devices."; deviceResultsLoading = false; deviceResultsProgress = nil; return }
+            if ids.count >= Self.deviceResultsMemberCap { ids = Array(ids.prefix(Self.deviceResultsMemberCap)); deviceResultsNote = "Only the first \(Self.deviceResultsMemberCap) devices in scope can be listed." }
+            deviceResultsTotal = ids.count
+            deviceResultsQueue = ids
+            deviceResultsLoading = false
+            await loadMoreDeviceResults(all: false)
+        } catch {
+            guard generation == explorerGeneration, run == deviceResultsRun else { return }
+            deviceResultsLoading = false
+            deviceResultsProgress = nil
+            if case AppFailure.platform(let issue) = error, let capability = issue.capability { deviceResultsDenied.insert(capability) }
+            deviceResultsNote = "Could not read device results: \(error.localizedDescription)"
+        }
+    }
+
+    /// Checks the next page of devices (or every remaining device) and adds them to the list.
+    func loadMoreDeviceResults(all: Bool) async {
+        guard ready, !deviceResultsLoading, !deviceResultsQueue.isEmpty, let blueprintID = deviceResultsBlueprintID, let platform = try? makePlatform() else { return }
+        let generation = explorerGeneration
+        let run = deviceResultsRun
+        deviceResultsLoading = true
+        deviceResultsStop = false
+        defer { if generation == explorerGeneration, run == deviceResultsRun { deviceResultsLoading = false; deviceResultsProgress = nil } }
+        var remaining = all ? deviceResultsQueue.count : min(Self.deviceResultsPageSize, deviceResultsQueue.count)
+        var failures = 0
+        var firstFailure: String?
+        while remaining > 0, !deviceResultsStop, run == deviceResultsRun {
+            let batch = Array(deviceResultsQueue.prefix(min(6, remaining)))
+            let outcomes = await withTaskGroup(of: DeviceCheck.self) { group in
+                for id in batch {
+                    group.addTask {
+                        var check = DeviceCheck()
+                        let declarations: [[String: Any]]
+                        do { declarations = try await platform.blueprintDeclarations(deviceID: id, blueprintID: blueprintID) } catch {
+                            if case AppFailure.platform(let issue) = error, let capability = issue.capability, issue.status == 403 { check.denied.insert(capability) }
+                            check.failure = error.localizedDescription
+                            return check
+                        }
+                        var name: String?
+                        do { name = try await platform.deviceName(id: id) } catch {
+                            if case AppFailure.platform(let issue) = error, let capability = issue.capability, issue.status == 403 { check.denied.insert(capability) }
+                        }
+                        var device = DeviceDeployment.summarize(id: id, name: name ?? id, declarations: declarations)
+                        device.nameKnown = name != nil
+                        check.device = device
+                        return check
+                    }
+                }
+                var out: [DeviceCheck] = []
+                for await result in group { out.append(result) }
+                return out
+            }
+            guard generation == explorerGeneration, run == deviceResultsRun else { return }
+            deviceResultsQueue.removeFirst(batch.count)
+            remaining -= batch.count
+            for outcome in outcomes {
+                if let device = outcome.device { deviceResults.append(device) } else { failures += 1; firstFailure = firstFailure ?? outcome.failure }
+                deviceResultsDenied.formUnion(outcome.denied)
+            }
+            deviceResultsProgress = "Checked \(deviceResultsTotal - deviceResultsQueue.count) of \(deviceResultsTotal) devices..."
+        }
+        if failures > 0, run == deviceResultsRun {
+            let reason = firstFailure.map { " First error: \($0)" } ?? ""
+            deviceResultsNote = "\(failures) device(s) could not be read and are not listed.\(reason)"
+        }
+    }
+
+    func stopDeviceResults() { deviceResultsStop = true }
+
+    func loadJamfCatalogIfNeeded() {
+        guard jamfCatalog == nil else { return }
+        Task {
+            let catalog = await Task.detached { try? JamfComponentCatalog.load() }.value
+            if let catalog { jamfCatalog = catalog }
+        }
+    }
+
+    /// Asks the tenant which components it offers, so additions and checks match what it will accept.
+    func loadAvailableComponents() async {
+        guard ready, availableComponentIDs == nil else { return }
+        let generation = explorerGeneration
+        do {
+            let ids = try await makePlatform().listComponentIdentifiers()
+            guard generation == explorerGeneration, !ids.isEmpty else { return }
+            availableComponentIDs = ids
+            AppLogger.blueprint.notice("Tenant offers \(ids.count) blueprint component(s)")
+        } catch {
+            AppLogger.blueprint.notice("Could not read the tenant's component list: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    func explorerRevalidate() {
+        guard let draft = explorerDraft else { explorerIssues = []; return }
+        let catalog = jamfCatalog ?? (try? JamfComponentCatalog.load())
+        guard let catalog else { explorerIssues = []; return }
+        explorerIssues = BlueprintValidator(catalog: catalog, apple: explorerSchema, availableIdentifiers: availableComponentIDs).validate(draft)
+    }
+
+    var explorerErrorCount: Int { explorerIssues.filter { $0.severity == .error }.count }
+    var explorerWarningCount: Int { explorerIssues.filter { $0.severity == .warning }.count }
+
+    func explorerIssues(at path: [JSONPathStep], includingChildren: Bool = false) -> [BlueprintIssue] {
+        explorerIssues.filter { issue in
+            includingChildren ? issue.path.starts(with: path) : issue.path == path
+        }
+    }
+
+    func explorerApply(_ fix: IssueFix) {
+        if let value = fix.value { explorerSet(value, at: fix.path) } else { explorerRemove(at: fix.path) }
+    }
+
+    // MARK: Adding, removing and moving
+
+    var explorerStepLimit: Int { (jamfCatalog?.limits ?? .fallback).stepsMax }
+
+    @discardableResult
+    func explorerAddStep(component: [String: Any]) -> Int? {
+        guard let draft = explorerDraft else { return nil }
+        let steps = draft["steps"] as? [Any] ?? []
+        guard steps.count < explorerStepLimit else { explorerMessage = "A blueprint can have at most \(explorerStepLimit) steps."; return nil }
+        explorerSet(steps + [JamfScaffold.step(with: component)], at: [.key("steps")])
+        return steps.count
+    }
+
+    @discardableResult
+    func explorerAddComponent(_ component: [String: Any], toStep step: Int) -> Int? {
+        guard let components = explorerValue(at: [.key("steps"), .index(step), .key("components")]) as? [Any] else { return nil }
+        let limit = (jamfCatalog?.limits ?? .fallback).componentsMax
+        guard components.count < limit else { explorerMessage = "A step can have at most \(limit) components."; return nil }
+        explorerSet(components + [component], at: [.key("steps"), .index(step), .key("components")])
+        return components.count
+    }
+
+    func explorerRemoveStep(_ step: Int) { explorerRemove(at: [.key("steps"), .index(step)]) }
+
+    func explorerRemoveComponent(step: Int, component: Int) {
+        explorerRemove(at: [.key("steps"), .index(step), .key("components"), .index(component)])
+    }
+
+    /// Moves an item in the list at `path` by `offset`. Returns the new index.
+    @discardableResult
+    func explorerMove(in path: [JSONPathStep], from index: Int, by offset: Int) -> Int? {
+        guard var array = explorerValue(at: path) as? [Any] else { return nil }
+        let target = index + offset
+        guard array.indices.contains(index), array.indices.contains(target) else { return nil }
+        array.swapAt(index, target)
+        explorerSet(array, at: path)
+        return target
     }
 
     func loadExplorerSchemaIfNeeded() {
@@ -108,6 +355,7 @@ extension AppModel {
             explorerSelectedID = id
             explorerDraft = object
             explorerOriginal = object
+            if explorerSelectedState != "NOT_DEPLOYED" { Task { await loadDeploymentReport(id: id) } }
         } catch {
             guard generation == explorerGeneration else { return }
             explorerMessage = error.localizedDescription
@@ -126,28 +374,11 @@ extension AppModel {
 
     func discardExplorerChanges() { explorerDraft = explorerOriginal }
 
-    /// Problems that would make Jamf reject the blueprint or leave it unusable.
+    /// Problems that would make Jamf reject the blueprint, as sentences.
     func explorerProblems() -> [String] {
-        guard let draft = explorerDraft else { return ["No blueprint is open."] }
-        var problems: [String] = []
-        if ((draft["name"] as? String) ?? "").trimmingCharacters(in: .whitespaces).isEmpty { problems.append("The name cannot be empty.") }
-        let groups = ((draft["scope"] as? [String: Any])?["deviceGroups"] as? [Any]) ?? []
-        if groups.isEmpty { problems.append("Scope needs at least one device group.") }
-        let steps = draft["steps"] as? [[String: Any]] ?? []
-        if steps.isEmpty { problems.append("A blueprint needs at least one step.") }
-        for (index, step) in steps.enumerated() {
-            let components = step["components"] as? [Any] ?? []
-            if components.isEmpty || components.count > 100 { problems.append("Step \(index + 1) needs between 1 and 100 components.") }
-            if let predicate = step["activationPredicate"] as? String, predicate.count > ActivationPredicate.maxLength {
-                problems.append("Step \(index + 1)'s activation condition is longer than \(ActivationPredicate.maxLength) characters.")
-            }
-            for (cIndex, component) in components.enumerated() {
-                let item = component as? [String: Any]
-                if ((item?["identifier"] as? String) ?? "").isEmpty { problems.append("Step \(index + 1), component \(cIndex + 1) has no identifier.") }
-                if !(item?["configuration"] is [String: Any]) { problems.append("Step \(index + 1), component \(cIndex + 1) needs a configuration object.") }
-            }
-        }
-        return problems
+        guard explorerDraft != nil else { return ["No blueprint is open."] }
+        explorerRevalidate()
+        return explorerIssues.filter { $0.severity == .error }.map(\.message)
     }
 
     func requestExplorerAction(_ action: ExplorerAction) {
@@ -190,6 +421,13 @@ extension AppModel {
         explorerMessage = nil
         defer { if generation == explorerGeneration { explorerWorking = false } }
         var phase = "Preparing"
+        if action == .save || action == .saveAndDeploy {
+            let problems = explorerProblems()
+            if !problems.isEmpty {
+                explorerMessage = "Not saved. Fix these first:\n" + problems.joined(separator: "\n")
+                return
+            }
+        }
         do {
             let platform = try makePlatform()
             if action == .save || action == .saveAndDeploy {
@@ -240,6 +478,8 @@ extension AppModel {
                 explorerMessage = "\(action.title) was accepted by Jamf, but the state is still \(stateTitle). Jamf applies this in the background; use Reload to check again shortly."
             }
             ActivityLog.log(reachedTarget ? .info : .warning, "Blueprint", "Explorer \(action.rawValue) for Blueprint \(id): \(reachedTarget ? "reached" : "did not yet reach") the expected state; Jamf reports \(stateTitle)")
+            if action != .save, let report = try? await platform.blueprintReport(id: id), generation == explorerGeneration { explorerReports[id] = report }
+            if action == .undeploy { explorerReports[id] = nil }
             if let summary = ExplorerBlueprintSummary(json: fresh) {
                 if let index = explorerBlueprints.firstIndex(where: { $0.id == summary.id }) { explorerBlueprints[index] = summary }
             }

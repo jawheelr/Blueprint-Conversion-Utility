@@ -33,6 +33,156 @@ struct ExplorerBlueprintSummary: Identifiable, Hashable, Sendable {
     }
 }
 
+/// Devices by outcome for one deployed blueprint, from Jamf's status report.
+struct DeploymentReport: Equatable, Sendable {
+    let succeeded: Int
+    let pending: Int
+    let failed: Int
+    var total: Int { succeeded + pending + failed }
+
+    init(succeeded: Int, pending: Int, failed: Int) { self.succeeded = succeeded; self.pending = pending; self.failed = failed }
+
+    init?(json: [String: Any]) {
+        func count(_ key: String) -> Int? { (json[key] as? NSNumber)?.intValue ?? (json[key] as? String).flatMap(Int.init) }
+        guard json["succeeded"] != nil || json["pending"] != nil || json["failed"] != nil else { return nil }
+        self.init(succeeded: count("succeeded") ?? 0, pending: count("pending") ?? 0, failed: count("failed") ?? 0)
+    }
+}
+
+/// One thing Jamf reported as wrong for a device: which setting, and Jamf's own error.
+struct DeclarationProblem: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    /// "Step 1, component 2" worked out from the declaration identifier, or the identifier itself.
+    let location: String
+    let identifier: String
+    let type: String
+    let channel: String
+    let status: String
+    let code: String
+    let description: String
+    /// Extra detail lines from Jamf, as "key: value".
+    let details: [String]
+    let updated: String?
+    /// Whether the device marked the declaration valid, and when it last reported.
+    var validity = ""
+    var lastReport: String?
+    /// Other reasons Jamf attached that are normally harmless, kept so nothing is hidden.
+    var alsoReported: [String] = []
+    /// Everything Jamf returned for this declaration, as indented JSON.
+    var raw = ""
+
+    /// "Error.ConfigurationAlreadyPresent: Configuration cannot be applied as another is already present"
+    var headline: String {
+        let text = [code, description].filter { !$0.isEmpty }.joined(separator: ": ")
+        return text.isEmpty ? "Jamf gave no reason" : text
+    }
+
+    /// Turns Blueprint_<uuid>_s1_c2_sys_cfg1 into "Step 1, component 2".
+    static func location(of identifier: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"(?i)^blueprint_[0-9a-f-]{36}_s(\d+)_c(\d+)"#),
+              let match = regex.firstMatch(in: identifier, range: NSRange(identifier.startIndex..., in: identifier)),
+              let step = Range(match.range(at: 1), in: identifier), let component = Range(match.range(at: 2), in: identifier) else { return identifier }
+        return "Step \(identifier[step]), component \(identifier[component])"
+    }
+
+    var text: String {
+        var lines = ["\(location) (\(type.isEmpty ? "declaration" : type), \(channel.isEmpty ? "unknown channel" : channel) channel): \(headline)"]
+        lines += details.map { "    " + $0 }
+        lines += alsoReported.map { "    Also reported: " + $0 }
+        lines.append("    Status: \(status)" + (validity.isEmpty ? "" : ", validity \(validity)") + (lastReport.map { ", device last reported \($0)" } ?? ""))
+        lines.append("    Declaration: \(identifier)" + (updated.map { ", updated \($0)" } ?? ""))
+        if !raw.isEmpty { lines.append("    Jamf's record:"); lines += raw.split(separator: "\n", omittingEmptySubsequences: false).map { "      " + $0 } }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// How one device is doing with one blueprint.
+struct DeviceDeployment: Identifiable, Equatable, Sendable {
+    enum Status: String, Sendable { case failed = "Failed", pending = "Pending", succeeded = "Succeeded", noReport = "No report yet" }
+    let id: String
+    let name: String
+    let status: Status
+    /// Every error Jamf reported for this device. Empty unless something failed or is waiting.
+    let problems: [DeclarationProblem]
+    let updated: String?
+    let declarations: Int
+    let failedDeclarations: Int
+    var pendingDeclarations = 0
+    /// False when the device name could not be read, so the ID is shown instead.
+    var nameKnown = true
+
+    /// Reason codes that only say a declaration does not apply to this device; they are not failures.
+    static let ignorableReasonCodes: Set<String> = ["Info.DeclarationNotInstalled"]
+
+    /// "2 failed, 1 pending, 3 succeeded (of 6 settings)".
+    var countsLine: String {
+        let done = max(0, declarations - failedDeclarations - pendingDeclarations)
+        return "\(failedDeclarations) failed, \(pendingDeclarations) pending, \(done) succeeded (of \(declarations) settings)"
+    }
+
+    /// Short reasons, one per distinct error.
+    var reasons: [String] { var seen: [String] = []; for p in problems where !seen.contains(p.headline) { seen.append(p.headline) }; return seen }
+
+    /// Everything about this device's failure, ready to paste into a ticket.
+    var report: String {
+        var lines = ["\(name) (\(id)): \(status.rawValue)" + (updated.map { ", last update \($0)" } ?? "")]
+        if status != .succeeded { lines.append(countsLine) }
+        lines += problems.map { $0.text }
+        return lines.joined(separator: "\n")
+    }
+
+    static func pretty(_ object: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// Combines a device's declarations for one blueprint into a single outcome.
+    static func summarize(id: String, name: String, declarations: [[String: Any]]) -> DeviceDeployment {
+        guard !declarations.isEmpty else { return DeviceDeployment(id: id, name: name, status: .noReport, problems: [], updated: nil, declarations: 0, failedDeclarations: 0) }
+        var failed = 0, pending = 0
+        var problems: [DeclarationProblem] = []
+        var updated: String?
+        for declaration in declarations {
+            let status = (declaration["status"] as? String ?? "UNKNOWN").uppercased()
+            switch status {
+            case "SUCCESSFUL": break
+            case "UNSUCCESSFUL": failed += 1
+            default: pending += 1
+            }
+            if let date = declaration["dateUpdated"] as? String, date > (updated ?? "") { updated = date }
+            guard status != "SUCCESSFUL" else { continue }
+            let identifier = declaration["declarationIdentifier"] as? String ?? ""
+            func make(code: String, description: String, details: [String]) -> DeclarationProblem {
+                DeclarationProblem(location: DeclarationProblem.location(of: identifier), identifier: identifier, type: declaration["type"] as? String ?? "",
+                                   channel: declaration["channel"] as? String ?? "", status: status, code: code, description: description,
+                                   details: details, updated: declaration["dateUpdated"] as? String,
+                                   validity: declaration["validityState"] as? String ?? "", lastReport: declaration["lastReportTime"] as? String,
+                                   raw: Self.pretty(declaration))
+            }
+            var added = 0
+            var ignored: [String] = []
+            for reason in declaration["reasons"] as? [[String: Any]] ?? [] {
+                let code = reason["code"] as? String ?? ""
+                guard !ignorableReasonCodes.contains(code) else {
+                    ignored.append([code, reason["description"] as? String ?? ""].filter { !$0.isEmpty }.joined(separator: ": ")); continue
+                }
+                let details = (reason["details"] as? [[String: Any]] ?? []).compactMap { item -> String? in
+                    guard let key = item["key"] as? String else { return nil }
+                    return "\(key): \(item["description"] as? String ?? "")"
+                }
+                problems.append(make(code: code, description: reason["description"] as? String ?? "", details: details)); added += 1
+            }
+            if added == 0, status == "UNSUCCESSFUL" || (declaration["validityState"] as? String)?.uppercased() == "INVALID" {
+                let invalid = (declaration["validityState"] as? String)?.uppercased() == "INVALID" ? "The device reported this setting as invalid." : ""
+                problems.append(make(code: "", description: invalid, details: []))
+            }
+            if added == 0, !problems.isEmpty, problems[problems.count - 1].identifier == identifier { problems[problems.count - 1].alsoReported = ignored }
+        }
+        let status: Status = failed > 0 ? .failed : pending > 0 ? .pending : .succeeded
+        return DeviceDeployment(id: id, name: name, status: status, problems: status == .succeeded ? [] : problems, updated: updated, declarations: declarations.count, failedDeclarations: failed, pendingDeclarations: pending)
+    }
+}
+
 /// Which part of a blueprint the Explorer's editor pane shows.
 enum ExplorerSelection: Hashable {
     case details

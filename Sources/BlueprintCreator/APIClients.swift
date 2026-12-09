@@ -418,7 +418,7 @@ actor PlatformClient {
             checks.append(PermissionCheck(capability: .token, state: .ok))
         } catch {
             checks.append(PermissionCheck.result(.token, error: error))
-            for capability in [PlatformCapability.groupsRead, .blueprintsRead] {
+            for capability in [PlatformCapability.groupsRead, .blueprintsRead, .devicesRead, .declarationsRead] {
                 checks.append(PermissionCheck(capability: capability, state: .notChecked("Needs a working access token first.")))
             }
             return checks
@@ -432,6 +432,20 @@ actor PlatformClient {
             _ = try await request(path: "blueprints/v1/blueprints", method: "GET", body: nil, queryItems: one)
             checks.append(PermissionCheck(capability: .blueprintsRead, state: .ok))
         } catch { checks.append(PermissionCheck.result(.blueprintsRead, error: error)) }
+        do {
+            _ = try await request(path: "devices/v1/devices", method: "GET", body: nil, queryItems: one)
+            checks.append(PermissionCheck(capability: .devicesRead, state: .ok))
+        } catch { checks.append(PermissionCheck.result(.devicesRead, error: error)) }
+        // A device that does not exist gives 404 when allowed and 403 when not, so this reads nothing real.
+        do {
+            _ = try await request(path: "ddm/report/v1/devices/00000000-0000-0000-0000-000000000000/declarations", method: "GET", body: nil,
+                                  queryItems: [URLQueryItem(name: "size", value: "1")])
+            checks.append(PermissionCheck(capability: .declarationsRead, state: .ok))
+        } catch {
+            if case AppFailure.platform(let issue) = error, issue.status != 401, issue.status != 403 {
+                checks.append(PermissionCheck(capability: .declarationsRead, state: .ok))
+            } else { checks.append(PermissionCheck.result(.declarationsRead, error: error)) }
+        }
         return checks
     }
 
@@ -588,6 +602,94 @@ actor PlatformClient {
             throw AppFailure.message("Jamf Pro did not return its web address.")
         }
         return url
+    }
+
+    /// The component identifiers this tenant offers (GET blueprint-components).
+    func listComponentIdentifiers() async throws -> Set<String> {
+        var all = Set<String>()
+        var page = 0
+        while page < 20 {
+            let data = try await request(
+                path: "blueprints/v1/blueprint-components", method: "GET", body: nil,
+                queryItems: [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "page-size", value: "100")]
+            )
+            let object = try JSONSerialization.jsonObject(with: data)
+            let dictionary = object as? [String: Any]
+            let records = dictionary?["results"] as? [[String: Any]]
+                ?? dictionary?["items"] as? [[String: Any]]
+                ?? (object as? [[String: Any]]) ?? []
+            if records.isEmpty { break }
+            for record in records { if let id = record["identifier"] as? String { all.insert(id) } }
+            page += 1
+        }
+        return all
+    }
+
+    /// Apps Jamf Pro knows about for mobile devices, through the Classic API on the Platform gateway.
+    func listMobileApps() async throws -> [HomeScreenApp] {
+        let data = try await request(path: "proclassic/mobiledeviceapplications", method: "GET", body: nil)
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let rows = object?["mobile_device_applications"] as? [[String: Any]] ?? []
+        return rows.compactMap { row in
+            guard let bundle = (row["bundle_id"] as? String) ?? (row["bundleId"] as? String), !bundle.isEmpty else { return nil }
+            let name = ((row["display_name"] as? String) ?? (row["name"] as? String) ?? bundle)
+            return HomeScreenApp(name: name, bundleID: bundle, source: .jamf)
+        }
+    }
+
+    /// How many devices succeeded, are pending or failed for a blueprint (needs blueprints:read).
+    func blueprintReport(id: String) async throws -> DeploymentReport {
+        let safeID = try Validators.requireSafeIdentifier(id, label: "Blueprint ID")
+        let data = try await request(path: "blueprints/v1/blueprints/\(safeID)/report", method: "GET", body: nil)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], let report = DeploymentReport(json: object) else {
+            throw AppFailure.message("Jamf returned a status report in an unexpected format.")
+        }
+        return report
+    }
+
+    /// Every device ID in a device group.
+    func deviceGroupMemberIDs(groupID: String, limit: Int, progress: (@Sendable (Int) -> Void)? = nil) async throws -> [String] {
+        let safeID = try Validators.requireSafeIdentifier(groupID, label: "Device group ID")
+        var ids: [String] = []
+        var page = 0
+        while ids.count < limit {
+            let data = try await request(path: "device-groups/v1/device-groups/\(safeID)/members", method: "GET", body: nil,
+                                         queryItems: [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "page-size", value: "100")])
+            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let results = object?["results"] as? [Any] ?? []
+            for item in results {
+                if let id = item as? String { ids.append(id) } else if let id = (item as? [String: Any])?["id"] as? String { ids.append(id) }
+            }
+            progress?(ids.count)
+            if results.count < 100 { break }
+            page += 1
+        }
+        return ids
+    }
+
+    func deviceName(id: String) async throws -> String? {
+        let safeID = try Validators.requireSafeIdentifier(id, label: "Device ID")
+        let data = try await request(path: "devices/v1/devices/\(safeID)", method: "GET", body: nil)
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["name"] as? String
+    }
+
+    /// The declarations a device reports for one blueprint, with their status and failure reasons (needs declarations:read).
+    func blueprintDeclarations(deviceID: String, blueprintID: String) async throws -> [[String: Any]] {
+        let safeDevice = try Validators.requireSafeIdentifier(deviceID, label: "Device ID")
+        let safeBlueprint = try Validators.requireSafeIdentifier(blueprintID, label: "Blueprint ID")
+        let prefix = "blueprint_\(safeBlueprint.lowercased())_"
+        var found: [[String: Any]] = []
+        var page = 0
+        while page < 10 {
+            let data = try await request(path: "ddm/report/v1/devices/\(safeDevice)/declarations", method: "GET", body: nil,
+                                         queryItems: [URLQueryItem(name: "filter", value: "declarationIdentifier==Blueprint_\(safeBlueprint)_*"),
+                                                      URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "size", value: "200")])
+            let results = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["results"] as? [[String: Any]] ?? []
+            found += results.filter { (($0["declarationIdentifier"] as? String) ?? "").lowercased().hasPrefix(prefix) }
+            if results.count < 200 { break }
+            page += 1
+        }
+        return found
     }
 
     func undeployBlueprint(id: String) async throws {

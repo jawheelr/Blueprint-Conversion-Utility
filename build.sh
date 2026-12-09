@@ -43,6 +43,7 @@ for tool in swift go codesign pkgbuild hdiutil ditto plutil; do command -v "$too
 [[ -f Info.plist ]] || { echo "ERROR: Info.plist is missing." >&2; exit 1; }
 [[ -f Resources/AppleSchema/apple-device-management-catalog.json ]] || { echo "ERROR: Apple schema catalog is missing." >&2; exit 1; }
 [[ -f Resources/AppleSchema/apple-device-management-index.json ]] || { echo "ERROR: Apple schema index is missing." >&2; exit 1; }
+[[ -f Resources/JamfComponents/jamf-blueprint-components.json ]] || { echo "ERROR: Jamf component catalog is missing." >&2; exit 1; }
 # Archived jamf-cli source can omit generated/internal packages. Helper discovery
 # below only compiles it when its required local package graph is complete.
 
@@ -60,7 +61,7 @@ DMGROOT="$ARTIFACTS/dmg"
 LOG="$ARTIFACTS/build-$VERSION.log"
 
 rm -rf "$BUILD_DIR" "$ARTIFACTS" dist
-mkdir -p "$ARTIFACTS" "$GO_BIN_DIR" "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources/bin" "$STAGE_APP/Contents/Resources/AppleSchema" dist
+mkdir -p "$ARTIFACTS" "$GO_BIN_DIR" "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources/bin" "$STAGE_APP/Contents/Resources/AppleSchema" "$STAGE_APP/Contents/Resources/JamfComponents" dist
 exec > >(tee "$LOG") 2>&1
 
 fail() {
@@ -164,6 +165,7 @@ cp Info.plist "$STAGE_APP/Contents/Info.plist"
 plutil -lint "$STAGE_APP/Contents/Info.plist"
 cp Resources/AppMark.png "$STAGE_APP/Contents/Resources/AppMark.png"
 cp Resources/AppleSchema/*.json "$STAGE_APP/Contents/Resources/AppleSchema/"
+cp Resources/JamfComponents/*.json "$STAGE_APP/Contents/Resources/JamfComponents/"
 if command -v iconutil >/dev/null && [[ -d Resources/AppIcon.iconset ]]; then
   iconutil -c icns Resources/AppIcon.iconset -o "$STAGE_APP/Contents/Resources/AppIcon.icns"
 fi
