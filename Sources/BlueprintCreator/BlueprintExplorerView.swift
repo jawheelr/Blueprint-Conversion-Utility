@@ -10,6 +10,11 @@ struct BlueprintExplorerView: View {
     @State private var showProblems = false
     @State private var pendingRemoval: RemovalTarget?
     @State private var devicesFor: ExplorerBlueprintSummary?
+    @State private var confirmReload = false
+    // Column widths are a user preference. The defaults are what the app always used.
+    static let defaultListWidth = 270.0, defaultOutlineWidth = 250.0
+    @AppStorage("explorerListWidth") private var listWidth = BlueprintExplorerView.defaultListWidth
+    @AppStorage("explorerOutlineWidth") private var outlineWidth = BlueprintExplorerView.defaultOutlineWidth
 
     private var filtered: [ExplorerBlueprintSummary] {
         let query = search.trimmingCharacters(in: .whitespaces)
@@ -26,11 +31,11 @@ struct BlueprintExplorerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).background(Color.accentColor.opacity(0.12)).textSelection(.enabled)
             }
             HStack(spacing: 0) {
-                list.frame(width: 270).clipped()
-                Divider()
+                list.frame(width: listWidth).clipped()
+                ColumnResizer(width: $listWidth, range: 180...520, defaultWidth: Self.defaultListWidth)
                 if model.explorerDraft != nil {
-                    outline.frame(width: 250).clipped()
-                    Divider()
+                    outline.frame(width: outlineWidth).clipped()
+                    ColumnResizer(width: $outlineWidth, range: 180...520, defaultWidth: Self.defaultOutlineWidth)
                     editor.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                 } else {
                     VStack(spacing: 8) {
@@ -58,6 +63,10 @@ struct BlueprintExplorerView: View {
         } message: {
             Text(confirmMessage)
         }
+        .confirmationDialog("Reload from Jamf?", isPresented: $confirmReload, titleVisibility: .visible) {
+            Button("Reload and Discard My Changes", role: .destructive) { reload() }
+            Button("Keep Editing", role: .cancel) {}
+        } message: { Text("Your unsaved changes to this blueprint will be replaced with what Jamf holds now.") }
         .confirmationDialog("Discard unsaved changes?", isPresented: Binding(get: { pendingOpenID != nil }, set: { if !$0 { pendingOpenID = nil } }), titleVisibility: .visible) {
             Button("Discard Changes", role: .destructive) {
                 if let id = pendingOpenID { Task { await open(id, force: true) } }
@@ -143,6 +152,18 @@ struct BlueprintExplorerView: View {
         }()
         return Text(title).font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
             .background(Capsule().fill(color.opacity(0.18))).foregroundStyle(color)
+    }
+
+    private func reload() {
+        Task {
+            await model.reloadExplorerBlueprint()
+            // The blueprint may have gained or lost steps in Jamf, so do not stay on one that is gone.
+            switch selection {
+            case .step(let s) where s >= steps.count: selection = .details
+            case .component(let s, let c) where s >= steps.count || c >= ((steps[s]["components"] as? [Any])?.count ?? 0): selection = .details
+            default: break
+            }
+        }
     }
 
     private func open(_ id: String, force: Bool = false) async {
@@ -288,15 +309,21 @@ struct BlueprintExplorerView: View {
     }
 
     @ViewBuilder private var editor: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                switch selection {
-                case .details: detailsEditor
-                case .scope: ScopeEditor()
-                case .step(let s): StepEditor(step: s)
-                case .component(let s, let c): ComponentSettingsEditor(step: s, component: c)
-                }
-            }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        if case .component(let s, let c) = selection {
+            // The component editor scrolls its own settings, so its title and Settings / Raw JSON switch stay in view.
+            ComponentSettingsEditor(step: s, component: c)
+                .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch selection {
+                    case .details: detailsEditor
+                    case .scope: ScopeEditor()
+                    case .step(let s): StepEditor(step: s)
+                    case .component: EmptyView()
+                    }
+                }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
@@ -332,6 +359,9 @@ struct BlueprintExplorerView: View {
                 .disabled(model.explorerSelectedID == nil || model.explorerSelectedState == "NOT_DEPLOYED")
                 .help("Name the devices that succeeded, are pending or failed for this blueprint")
             Spacer()
+            Button("Reload") { if model.explorerDirty { confirmReload = true } else { reload() } }
+                .disabled(model.explorerSelectedID == nil || model.explorerWorking)
+                .help("Read this blueprint again from Jamf, for example after someone changed it there")
             Button("Revert") { model.discardExplorerChanges() }.disabled(!model.explorerDirty || model.explorerWorking)
             Button("Undeploy") { model.requestExplorerAction(.undeploy) }
                 .disabled(model.explorerDraft == nil || model.explorerWorking || model.explorerSelectedState == "NOT_DEPLOYED")

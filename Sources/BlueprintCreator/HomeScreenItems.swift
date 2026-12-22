@@ -98,8 +98,11 @@ enum HomeScreenLayout {
 /// A searchable list of apps, plus a form for web clips, shown when adding to a Home Screen Layout.
 struct HomeScreenItemPicker: View {
     @EnvironmentObject private var model: AppModel
+    /// What the picker is for. Home Screen layouts also take web clips; bundle ID lists only take apps.
+    enum Mode { case homeScreen, bundleIDs, singleBundleID }
     /// Bundle IDs already on the layout.
     let existing: [String]
+    var mode: Mode = .homeScreen
     let onAdd: ([[String: Any]]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var tab = 0
@@ -118,9 +121,11 @@ struct HomeScreenItemPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add to Home Screen").font(.title2.bold())
-            Picker("", selection: $tab) { Text("Apps").tag(0); Text("Web Clip").tag(1) }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
-            if tab == 0 { appsTab } else { webClipTab }
+            Text(mode == .homeScreen ? "Add to Home Screen" : mode == .singleBundleID ? "Choose an app" : "Add apps").font(.title2.bold())
+            if mode == .homeScreen {
+                Picker("", selection: $tab) { Text("Apps").tag(0); Text("Web Clip").tag(1) }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+            }
+            if tab == 0 || mode != .homeScreen { appsTab } else { webClipTab }
         }
         .padding(20).frame(width: 560, height: 560)
         .task { await model.loadHomeScreenAppsIfNeeded() }
@@ -141,10 +146,10 @@ struct HomeScreenItemPicker: View {
                 ForEach(filtered.prefix(400)) { app in row(app, caption: nil) }
             }
             HStack {
-                Text(chosen.isEmpty ? "Click apps to select them." : "\(chosen.count) selected").font(.caption).foregroundStyle(.secondary)
+                Text(chosen.isEmpty ? (mode == .singleBundleID ? "Click an app to choose it." : "Click apps to select them.") : "\(chosen.count) selected").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(chosen.count > 1 ? "Add \(chosen.count) Apps" : "Add App") { onAdd(chosen.map(HomeScreenLayout.app)); dismiss() }
+                Button(mode == .singleBundleID ? "Use App" : chosen.count > 1 ? "Add \(chosen.count) Apps" : "Add App") { onAdd(chosen.map(HomeScreenLayout.app)); dismiss() }
                     .buttonStyle(.borderedProminent).disabled(chosen.isEmpty)
             }
         }
@@ -154,7 +159,8 @@ struct HomeScreenItemPicker: View {
         let selected = chosen.contains(app)
         let already = existing.contains { $0.caseInsensitiveCompare(app.bundleID) == .orderedSame }
         return Button {
-            if selected { chosen.removeAll { $0 == app } } else { chosen.append(app) }
+            if mode == .singleBundleID { chosen = [app] }
+            else if selected { chosen.removeAll { $0 == app } } else { chosen.append(app) }
         } label: {
             HStack {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle").foregroundStyle(selected ? Color.accentColor : .secondary)
@@ -163,7 +169,7 @@ struct HomeScreenItemPicker: View {
                     Text(app.bundleID).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if already { Text("Already on a page").font(.caption2.bold()).padding(.horizontal, 6).background(Capsule().fill(Color.orange.opacity(0.25))) }
+                if already { Text(mode == .homeScreen ? "Already on a page" : "Already in the list").font(.caption2.bold()).padding(.horizontal, 6).background(Capsule().fill(Color.orange.opacity(0.25))) }
                 Text(caption ?? app.source.rawValue).font(.caption).foregroundStyle(.secondary)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -185,6 +191,28 @@ struct HomeScreenItemPicker: View {
                     onAdd([HomeScreenLayout.webClip(name: clipName.trimmingCharacters(in: .whitespaces), url: clipURL.trimmingCharacters(in: .whitespaces))]); dismiss()
                 }.buttonStyle(.borderedProminent).disabled(HomeScreenLayout.webClipProblem(label: clipName, url: clipURL) != nil)
             }
+        }
+    }
+}
+
+/// A bundle ID text field with a button that searches apps by name, like the Home Screen picker.
+struct BundleIDField: View {
+    @EnvironmentObject private var model: AppModel
+    let path: [JSONPathStep]
+    let text: String
+    @State private var picking = false
+
+    var body: some View {
+        HStack {
+            TextField("", text: Binding(get: { (model.explorerValue(at: path) as? String) ?? text },
+                                        set: { model.explorerSet($0, at: path) })).textFieldStyle(.roundedBorder)
+            Button { picking = true } label: { Label("Find app", systemImage: "magnifyingglass") }
+                .buttonStyle(.borderless).help("Search apps by name or bundle ID")
+        }
+        .sheet(isPresented: $picking) {
+            HomeScreenItemPicker(existing: [], mode: .singleBundleID) { added in
+                if let id = added.first?["BundleID"] as? String { model.explorerSet(id, at: path) }
+            }.environmentObject(model)
         }
     }
 }

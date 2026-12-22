@@ -101,6 +101,22 @@ struct PlatformIssue: Sendable, Equatable {
         return nil
     }
 
+    /// "steps[0].components[1].configuration" becomes "Step 1, component 2's settings".
+    private static func validationPlaces(in body: String) -> String {
+        guard let data = body.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let errors = json["errors"] as? [[String: Any]] else { return "part of it" }
+        let places = errors.compactMap { $0["field"] as? String }.map { field -> String in
+            let numbers = field.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+            if field.hasPrefix("steps["), numbers.count >= 2, field.contains("components[") {
+                return "Step \(numbers[0] + 1), component \(numbers[1] + 1)\(field.hasSuffix(".configuration") ? "'s settings" : "")"
+            }
+            if field.hasPrefix("steps["), let step = numbers.first { return "Step \(step + 1)" }
+            return field
+        }
+        let unique = places.reduce(into: [String]()) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }
+        return unique.isEmpty ? "part of it" : unique.joined(separator: " and ")
+    }
+
     static func classify(status: Int, body: String, path: String, method: String, isTokenRequest: Bool) -> PlatformIssue {
         let raw = String(body.prefix(500))
         let lowerBody = body.lowercased()
@@ -136,6 +152,9 @@ struct PlatformIssue: Sendable, Equatable {
             return issue(nil, "Jamf is limiting requests.", "Wait a minute and try again.")
         case 500...599:
             return issue(nil, "Jamf had a problem handling the request.", "Try again shortly. If it continues, check Jamf's status page.")
+        case 400 where body.contains("VALIDATION_FAILURE"):
+            return issue(capability(path: path, method: method), "Jamf rejected the Blueprint because \(validationPlaces(in: body)) did not pass its checks.",
+                         "Jamf does not say which setting. Look at that component's warnings and its Raw JSON for a value of the wrong type (a number or true/false saved as quoted text), a removed required key, or a value outside its range. Use Revert to go back to the last saved state.")
         default:
             let hint = lowerBody.contains("invalid_client") ? " Jamf reports an invalid client." : ""
             return issue(capability(path: path, method: method), "The Platform request failed.\(hint)", raw.isEmpty ? "" : "Jamf said: \(raw)")
