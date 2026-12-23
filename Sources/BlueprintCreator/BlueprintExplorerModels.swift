@@ -261,6 +261,25 @@ enum JSONTree {
         }
     }
 
+    /// Moves the list item at `source` into the list at `list`, so that it ends up at `index` there.
+    /// Works within one list or between lists. Returns nil when the move is not possible, for example
+    /// when the item would be moved into itself.
+    static func moving(in root: Any, from source: [JSONPathStep], toList list: [JSONPathStep], at index: Int) -> Any? {
+        guard case .index(let from)? = source.last else { return nil }
+        if list.count >= source.count, Array(list.prefix(source.count)) == source { return nil }
+        guard let item = value(in: root, at: source), let removed = removing(in: root, at: source) else { return nil }
+        let parent = Array(source.dropLast())
+        var list = list
+        // Taking the item out shifts later siblings up one place, including any that lead to the target list.
+        if list.count > parent.count, Array(list.prefix(parent.count)) == parent,
+           case .index(let sibling) = list[parent.count], sibling > from {
+            list[parent.count] = .index(sibling - 1)
+        }
+        guard var array = value(in: removed, at: list) as? [Any] else { return nil }
+        array.insert(item, at: min(max(index, 0), array.count))
+        return setting(array, in: removed, at: list)
+    }
+
     /// Parses numeric text, keeping whole numbers as integers.
     static func number(from text: String) -> NSNumber? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)

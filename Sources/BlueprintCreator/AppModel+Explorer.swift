@@ -55,6 +55,14 @@ extension AppModel {
         explorerDraft = updated
     }
 
+    /// Drag and drop: moves the list item at `source` so it sits at `index` in the list at `list`.
+    @discardableResult
+    func explorerMoveItem(from source: [JSONPathStep], toList list: [JSONPathStep], at index: Int) -> Bool {
+        guard let draft = explorerDraft, let updated = JSONTree.moving(in: draft, from: source, toList: list, at: index) as? [String: Any] else { return false }
+        explorerDraft = updated
+        return true
+    }
+
     func resetExplorer() {
         explorerGeneration += 1
         showExplorer = false
@@ -374,6 +382,15 @@ extension AppModel {
 
     func discardExplorerChanges() { explorerDraft = explorerOriginal }
 
+    /// Reads the open blueprint again from Jamf, replacing the editor with what Jamf holds now.
+    func reloadExplorerBlueprint() async {
+        guard let id = explorerSelectedID else { return }
+        await openExplorerBlueprint(id)
+        guard explorerSelectedID == id, !explorerDirty, let fresh = explorerOriginal, let summary = ExplorerBlueprintSummary(json: fresh) else { return }
+        if let index = explorerBlueprints.firstIndex(where: { $0.id == summary.id }) { explorerBlueprints[index] = summary }
+        if explorerMessage == nil { explorerMessage = "Reloaded \(summary.name) from Jamf." }
+    }
+
     /// Problems that would make Jamf reject the blueprint, as sentences.
     func explorerProblems() -> [String] {
         guard explorerDraft != nil else { return ["No blueprint is open."] }
@@ -421,6 +438,8 @@ extension AppModel {
         explorerMessage = nil
         defer { if generation == explorerGeneration { explorerWorking = false } }
         var phase = "Preparing"
+        var sentBody: [String: Any]?
+        let openedStamp = explorerOriginal?["updated"] as? String
         if action == .save || action == .saveAndDeploy {
             let problems = explorerProblems()
             if !problems.isEmpty {
@@ -444,6 +463,7 @@ extension AppModel {
                 body["scope"] = draft["scope"]
                 body["steps"] = draft["steps"]
                 try await platform.updateBlueprint(id: id, body: try JSONTree.data(body))
+                sentBody = body
                 AppLogger.blueprint.notice("Explorer saved a blueprint with \(self.explorerChanges.count) change(s)")
                 ActivityLog.log(.info, "Blueprint", "Explorer saved Blueprint \(id)", detail: "Changed: " + self.explorerChanges.joined(separator: ", "))
             }
@@ -472,8 +492,24 @@ extension AppModel {
             explorerDraft = fresh
             explorerOriginal = fresh
             let stateTitle = ExplorerBlueprintSummary(json: fresh)?.stateTitle ?? "Unknown"
+            var saveNote = ""
+            if let sent = sentBody {
+                // Read back from Jamf, so the user can see that the edits really are stored there.
+                let keys = ["name", "description", "scope", "steps"].filter { sent[$0] != nil }
+                let differing = keys.filter { key in
+                    // Wrapped in an object because name and description are plain text, which cannot be encoded alone.
+                    guard let a = try? JSONTree.data(["v": sent[key] as Any]), let b = fresh[key].flatMap({ try? JSONTree.data(["v": $0]) }) else { return true }
+                    return a != b
+                }
+                let stamp = fresh["updated"] as? String
+                if differing.isEmpty {
+                    saveNote = " Saved to Jamf and read back: Jamf's copy matches your edits" + (stamp != nil && stamp != openedStamp ? " (updated \(stamp!))." : ".")
+                } else {
+                    saveNote = " Jamf accepted the save, but its copy differs from what was sent in: \(differing.joined(separator: ", ")). Jamf may have adjusted it; check the Raw JSON."
+                }
+            }
             if reachedTarget {
-                explorerMessage = "\(action.title) finished. State: \(stateTitle)."
+                explorerMessage = "\(action.title) finished. State: \(stateTitle).\(saveNote)"
             } else {
                 explorerMessage = "\(action.title) was accepted by Jamf, but the state is still \(stateTitle). Jamf applies this in the background; use Reload to check again shortly."
             }

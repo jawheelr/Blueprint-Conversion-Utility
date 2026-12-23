@@ -118,7 +118,7 @@ struct ComponentSettingsEditor: View {
                 }
             } else {
                 TextEditor(text: $rawText).font(.system(.caption, design: .monospaced))
-                    .frame(minHeight: 260).border(Color.secondary.opacity(0.3))
+                    .frame(minHeight: 200, maxHeight: .infinity).border(Color.secondary.opacity(0.3))
                     .onChange(of: rawText) { text in
                         if let value = JSONTree.parse(text) as? [String: Any] { rawError = nil; _ = value } else { rawError = "Not a valid JSON object." }
                     }
@@ -132,6 +132,7 @@ struct ComponentSettingsEditor: View {
                 }
             }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .onAppear { rawText = JSONTree.prettyString(configuration) }
         .onChange(of: step) { _ in rawText = JSONTree.prettyString(configuration) }
         .onChange(of: component) { _ in rawText = JSONTree.prettyString(configuration) }
@@ -222,6 +223,8 @@ private struct ConfigNodeView: View {
     }
 
     @State private var showHomeScreenPicker = false
+    @State private var dropTarget: Int?
+    @State private var showAppPicker = false
 
     private var homeScreenRoot: Any? {
         guard let root = model.explorerDraft else { return nil }
@@ -242,18 +245,35 @@ private struct ConfigNodeView: View {
             ForEach(array.indices, id: \.self) { index in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
+                        Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                         Text("\(homeScreenKind == .pages ? "Page" : "Item") \(index + 1) of \(array.count)").font(.caption.bold()).foregroundStyle(.secondary)
                         Spacer()
                         Button { model.explorerRemove(at: path + [.index(index)]) } label: { Label(homeScreenKind == .pages ? "Remove page \(index + 1)" : "Remove item \(index + 1)", systemImage: "trash") }
                             .buttonStyle(.borderless).font(.caption).foregroundStyle(.secondary)
                             .help("Remove item \(index + 1) and everything inside it")
                     }
+                    .contentShape(Rectangle())
+                    .draggable(ItemDrag(path: path + [.index(index)])) {
+                        Text("\(homeScreenKind == .pages ? "Page" : "Item") \(index + 1)").padding(8).background(RoundedRectangle(cornerRadius: 6).fill(.regularMaterial))
+                    }
+                    .help("Drag this bar to move the block to another position or list")
                     child(at: .index(index), value: array[index], schemaKey: itemKey)
                     ForEach(model.explorerIssues(at: path + [.index(index)])) { issueView($0) }
                 }
                 .padding(8)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.35), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(dropTarget == index ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: dropTarget == index ? 2 : 1))
+                .dropDestination(for: ItemDrag.self) { drops, _ in
+                    guard let drop = drops.first else { return false }
+                    return model.explorerMoveItem(from: drop.path, toList: path, at: index)
+                } isTargeted: { dropTarget = $0 ? index : (dropTarget == index ? nil : dropTarget) }
             }
+            // Dropping here puts the item at the end of the list, which is also the way into an empty list.
+            RoundedRectangle(cornerRadius: 3).fill(dropTarget == array.count ? Color.accentColor : Color.clear).frame(height: 4).padding(.vertical, 2)
+                .contentShape(Rectangle().inset(by: -6))
+                .dropDestination(for: ItemDrag.self) { drops, _ in
+                    guard let drop = drops.first else { return false }
+                    return model.explorerMoveItem(from: drop.path, toList: path, at: array.count)
+                } isTargeted: { dropTarget = $0 ? array.count : (dropTarget == array.count ? nil : dropTarget) }
             switch homeScreenKind {
             case .icons?:
                 HStack(spacing: 14) {
@@ -268,8 +288,21 @@ private struct ConfigNodeView: View {
             case .pages?:
                 Button { model.explorerSet(array + [[Any]()], at: path) } label: { Label("Add page", systemImage: "plus") }.buttonStyle(.borderless)
             case nil:
-                Button { model.explorerSet(array + [newItem(like: array.first)], at: path) } label: { Label("Add item", systemImage: "plus") }
-                    .buttonStyle(.borderless)
+                HStack(spacing: 14) {
+                    if isBundleIDList, array.allSatisfy({ $0 is String }) {
+                        Button { showAppPicker = true } label: { Label("Add apps…", systemImage: "magnifyingglass") }.buttonStyle(.borderless)
+                            .help("Search apps by name or bundle ID")
+                    }
+                    Button { model.explorerSet(array + [newItem(like: array.first)], at: path) } label: { Label("Add item", systemImage: "plus") }
+                        .buttonStyle(.borderless)
+                }
+                .sheet(isPresented: $showAppPicker) {
+                    HomeScreenItemPicker(existing: array.compactMap { $0 as? String }, mode: .bundleIDs) { added in
+                        let have = Set(array.compactMap { ($0 as? String)?.lowercased() })
+                        let ids = added.compactMap { $0["BundleID"] as? String }.filter { !have.contains($0.lowercased()) }
+                        model.explorerSet(array + ids, at: path)
+                    }.environmentObject(model)
+                }
             }
         }
         .padding(.leading, depth == 0 ? 0 : 14)
@@ -278,6 +311,14 @@ private struct ConfigNodeView: View {
     /// A new list item built from the documentation when there is any, else shaped like the existing items.
     private func newItem(like sample: Any?) -> Any {
         if let node = itemSchema.first?.jamfNode { return JamfScaffold.value(for: node) }
+        // Existing items are plain values (text, numbers, true/false), so a new one is too.
+        if let sample, !(sample is [String: Any]), !(sample is [Any]) { return Self.blank(like: sample) }
+        // Apple describes a list of plain values with one named child of a plain type. Without this,
+        // an empty list would get an object holding that name, which Jamf rejects on save.
+        if itemSchema.isEmpty, let element = schema?.first, schema?.count == 1, element.children.isEmpty,
+           ["string", "integer", "real", "boolean"].contains(element.typeName) {
+            return element.starterValue
+        }
         if let item = itemKey, !item.children.isEmpty {
             var object: [String: Any] = [:]
             for key in item.children where key.presence?.stringValue?.lowercased() == "required" { object[key.key] = key.autofillValue }
@@ -336,6 +377,10 @@ private struct ConfigNodeView: View {
                                               set: { model.explorerSet(numeric ? (JSONTree.number(from: $0) ?? $0) : $0, at: childPath) })) {
                     ForEach(choices.contains(text) ? choices : [text] + choices, id: \.self) { Text($0).tag($0) }
                 }.labelsHidden().fixedSize()
+                // A number saved as text (for example "2") is converted to a real number as soon as it is shown.
+                .onAppear { if numeric, let number = JSONTree.number(from: text) { model.explorerSet(number, at: childPath) } }
+            } else if Self.isBundleIDName(step: step, schemaKey: schemaKey, listKey: path.last) {
+                BundleIDField(path: childPath, text: text)
             } else {
                 TextField("", text: Binding(get: { (model.explorerValue(at: childPath) as? String) ?? text },
                                             set: { model.explorerSet($0, at: childPath) })).textFieldStyle(.roundedBorder)
@@ -343,6 +388,19 @@ private struct ConfigNodeView: View {
         } else {
             Text("null").foregroundStyle(.secondary)
         }
+    }
+
+    /// True for settings that hold an app's bundle ID, such as appAllowlistedBundleID or the items of whitelistedAppBundleIDs.
+    private static func isBundleIDName(step: JSONPathStep, schemaKey: AppleSchemaKey?, listKey: JSONPathStep?) -> Bool {
+        var names = [schemaKey?.key ?? ""] + (schemaKey?.children.map(\.key) ?? [])
+        if case .key(let key) = step { names.append(key) }
+        if case .index = step, case .key(let key)? = listKey { names.append(key) }
+        return names.contains { $0.lowercased().contains("bundleid") }
+    }
+
+    private var isBundleIDList: Bool {
+        guard case .key(let key)? = path.last else { return false }
+        return key.lowercased().contains("bundleid") || (schema?.first?.key.lowercased().contains("bundleid") ?? false)
     }
 
     private static func blank(like sample: Any?) -> Any {
